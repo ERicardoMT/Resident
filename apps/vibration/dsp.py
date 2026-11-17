@@ -36,6 +36,9 @@ RMS_LEVEL_MEDIUM_MAX = 2.0
 # Hann, que en señales limpias pasan el criterio de 4x la mediana.
 PLACA_MIN_REL_POWER = 0.10
 
+# Separación mínima entre dos golpes contados
+IMPACT_MIN_GAP_S = 0.2
+
 
 def _parabolic_interpolation(
     freqs: np.ndarray,
@@ -161,6 +164,18 @@ def process_vibration_samples(
     crest = float(peak_ms2 / rms_ms2) if rms_ms2 > 1e-6 else 0.0
     impacts = bool(crest > 4.0)
 
+    # Golpes en la medición: eventos separados (>= 0.2 s) que pasan de la
+    # mitad del pico y de 3x el RMS. Solo se cuentan si hubo golpes.
+    impact_count = 0
+    if impacts and len(mag_eval) > 0:
+        threshold = max(3.0 * rms_ms2, 0.5 * peak_ms2)
+        min_gap = max(1, int(round(IMPACT_MIN_GAP_S * fs)))
+        last_index = -min_gap - 1
+        for index in np.flatnonzero(mag_eval > threshold):
+            if index - last_index > min_gap:
+                impact_count += 1
+            last_index = int(index)
+
     # 7.4: Semáforo
     if rms_ms2 < RMS_LEVEL_LOW_MAX:
         level = "low"
@@ -212,6 +227,8 @@ def process_vibration_samples(
         detected_peaks = [p for p in raw_peaks if f_low <= freqs[p] <= f_high]
 
     dominant_hz: float | None = None
+    # Pico más fuerte del acelerómetro, sin importar la placa (medición guiada)
+    accel_peak_hz: float | None = None
     frequency_status = "unclear"
     frequency_message = "No se detectó una frecuencia clara."
     frequency_note: str | None = None
@@ -220,6 +237,8 @@ def process_vibration_samples(
         # Pico con mayor potencia espectral
         best_peak = max(detected_peaks, key=lambda p: psd[p])
         f_refined = _parabolic_interpolation(freqs, psd, best_peak)
+        if f_refined <= 0.45 * fs:
+            accel_peak_hz = round(f_refined, 1)
 
         # 7.2.8: Cerca del límite (0.40*fs < f <= 0.45*fs)
         if 0.40 * fs < f_refined <= 0.45 * fs:
@@ -258,6 +277,7 @@ def process_vibration_samples(
             acoustic_harmonics = acoustic["acoustic_harmonics"]
 
     # 7.3: Verificación y resolución de alias con RPM de placa
+    matched_peak_hz: float | None = None
     if rpm_placa and float(rpm_placa) > 0:
         rpm_val = float(rpm_placa)
         fn = rpm_val / 60.0
@@ -270,7 +290,6 @@ def process_vibration_samples(
         ]
 
         matched_candidate: float | None = None
-        matched_peak_hz: float | None = None
 
         # Solo cuentan picos que pasaron el criterio de prominencia (7.2.7).
         # Buscar el máximo local en ±5 % sin ese criterio confirma la placa
@@ -377,6 +396,7 @@ def process_vibration_samples(
         "peak_g": peak_g,
         "crest": round(crest, 2),
         "impacts": impacts,
+        "impact_count": impact_count,
         "level": level,
         "dominant_hz": dominant_hz,
         "dominant_rpm": dominant_rpm,
@@ -384,6 +404,12 @@ def process_vibration_samples(
         "frequency_status": frequency_status,
         "frequency_message": frequency_message,
         "frequency_note": frequency_note,
+        "accel_peak_hz": accel_peak_hz,
+        "accel_matched_hz": (
+            round(matched_peak_hz, 1)
+            if matched_peak_hz is not None
+            else None
+        ),
         "f_min_hz": round(f_low, 1),
         "f_max_hz": round(f_high, 1),
         "accel_limit_exceeded": accel_limit_exceeded,

@@ -2,6 +2,8 @@ import math
 
 from rest_framework import serializers
 
+from .guided import normalize_answers
+
 
 class SampleSerializer(serializers.Serializer):
     """Una muestra individual del acelerómetro."""
@@ -76,6 +78,20 @@ class AnalyzeRequestSerializer(serializers.Serializer):
         max_value=96000,
         help_text="Frecuencia de muestreo del audio (Hz)",
     )
+
+    # Respuestas de la medición guiada (cómo trabaja la máquina, rpm...)
+    guided = serializers.JSONField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Respuestas de la medición guiada",
+    )
+
+    def validate_guided(self, value):
+        try:
+            return normalize_answers(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate_samples(self, value):
         """

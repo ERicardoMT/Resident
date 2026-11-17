@@ -69,6 +69,7 @@ def analyze(request):
             user_agent=serializer.validated_data.get("user_agent", ""),
             audio_pcm16=serializer.validated_data.get("audio_pcm16"),
             audio_sample_rate=serializer.validated_data.get("audio_sample_rate"),
+            guided=serializer.validated_data.get("guided"),
         )
     except ValueError as exc:
         return Response(

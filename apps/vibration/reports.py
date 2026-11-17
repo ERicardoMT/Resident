@@ -8,8 +8,10 @@ from django.utils import timezone
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
+
+from .guided import STATUS_LABELS
 
 
 PRIMARY = colors.HexColor("#063B68")
@@ -20,6 +22,14 @@ MUTED = colors.HexColor("#64798B")
 LINE = colors.HexColor("#D8E3EB")
 SURFACE = colors.HexColor("#F6F9FB")
 SPECTRUM_BAR = colors.HexColor("#8BA9BD")
+
+# Colores de las etiquetas de la medición guiada
+STATUS_COLORS = {
+    "confirmed": colors.HexColor("#277445"),
+    "accel": colors.HexColor("#277445"),
+    "impact": colors.HexColor("#0A568F"),
+    "pending": colors.HexColor("#855C1A"),
+}
 
 
 def _format_number(
@@ -118,7 +128,7 @@ def _draw_metric_card(
 
     pdf.drawString(
         x + 12,
-        y + height - 17,
+        y + height - 14,
         label.upper(),
     )
 
@@ -130,7 +140,7 @@ def _draw_metric_card(
 
     pdf.drawString(
         x + 12,
-        y + 14,
+        y + 9,
         value,
     )
 
@@ -361,6 +371,70 @@ def _draw_spectrum(
     )
 
 
+def _draw_guided_block(
+    pdf: canvas.Canvas,
+    guided: dict[str, Any],
+    *,
+    x: float,
+    top: float,
+    width: float,
+    floor: float,
+) -> None:
+    """Respuestas del cliente, etiqueta y «cómo la comprobamos»."""
+
+    status = guided.get("status", "pending")
+    label = STATUS_LABELS.get(status, "Por confirmar")
+
+    pdf.setFillColor(TEXT)
+    pdf.setFont("Helvetica-Bold", 10)
+    pdf.drawString(x, top, "Medición guiada")
+
+    pdf.setFillColor(STATUS_COLORS.get(status, MUTED))
+    pdf.drawRightString(x + width, top, label)
+
+    if guided.get("frequency_hz"):
+        frequency = (
+            f"{guided['frequency_hz']:.1f} Hz · "
+            f"{int(guided.get('frequency_rpm') or 0):,} rpm"
+        )
+        if guided.get("frequency_caption"):
+            frequency += " · " + guided["frequency_caption"]
+    else:
+        frequency = guided.get("frequency_caption") or "Sin frecuencia"
+
+    rows = [
+        ("Respuestas del cliente: ", guided.get("answers_text", "")),
+        ("Frecuencia de la máquina: ", frequency),
+    ]
+    rows += [
+        ((line.get("label") or "") + " " if line.get("label") else "", line.get("text", ""))
+        for line in guided.get("lines", [])
+    ]
+
+    y = top - 13
+    for bold, text in rows:
+        wrapped = simpleSplit(bold + text, "Helvetica", 8, width)
+        for index, part in enumerate(wrapped):
+            if y < floor:
+                return
+            pdf.setFillColor(MUTED)
+            if index == 0 and bold and part.startswith(bold):
+                pdf.setFont("Helvetica-Bold", 8)
+                pdf.setFillColor(TEXT)
+                pdf.drawString(x, y, bold)
+                pdf.setFont("Helvetica", 8)
+                pdf.setFillColor(MUTED)
+                pdf.drawString(
+                    x + pdf.stringWidth(bold, "Helvetica-Bold", 8),
+                    y,
+                    part[len(bold):],
+                )
+            else:
+                pdf.setFont("Helvetica", 8)
+                pdf.drawString(x, y, part)
+            y -= 10.5
+
+
 def build_measurement_pdf(
     analysis: dict[str, Any],
     *,
@@ -519,7 +593,8 @@ def build_measurement_pdf(
 
     current_y -= 69
 
-    gap = 12
+    # Tarjetas más bajas para dejar lugar a la medición guiada
+    gap = 8
 
     card_width = (
         page_width
@@ -530,7 +605,7 @@ def build_measurement_pdf(
         - gap
     ) / 2
 
-    card_height = 50
+    card_height = 42
 
     metrics = [
         (
@@ -616,9 +691,13 @@ def build_measurement_pdf(
                     "—",
                 )
                 + (
-                    " · con golpes"
-                    if analysis.get("impacts")
-                    else ""
+                    f" · {int(analysis.get('impact_count') or 0)} golpes"
+                    if analysis.get("impact_count")
+                    else (
+                        " · con golpes"
+                        if analysis.get("impacts")
+                        else ""
+                    )
                 )
             ),
         ),
@@ -768,7 +847,8 @@ def build_measurement_pdf(
         )
 
     # Aviso si la máquina rebasó el límite del acelerómetro
-    if analysis.get("accel_limit_exceeded"):
+    # (con medición guiada lo explica el bloque de abajo)
+    if analysis.get("accel_limit_exceeded") and not analysis.get("guided"):
         pdf.setFillColor(colors.HexColor("#B3261E"))
         pdf.drawString(
             margin,
@@ -783,11 +863,29 @@ def build_measurement_pdf(
         pdf.setFillColor(MUTED)
 
     # =====================================================
-    # Espectro FFT
+    # Medición guiada: respuestas del cliente y resultado
     # =====================================================
 
     spectrum_y = 92
-    spectrum_height = 135
+    spectrum_height = 112
+    # Lo más bajo que puede llegar el texto antes del título del espectro
+    guided_floor = spectrum_y + spectrum_height + 32
+
+    guided = analysis.get("guided")
+
+    if guided and guided.get("step") == "result":
+        _draw_guided_block(
+            pdf,
+            guided,
+            x=margin,
+            top=current_y - 56,
+            width=page_width - 2 * margin,
+            floor=guided_floor,
+        )
+
+    # =====================================================
+    # Espectro FFT
+    # =====================================================
 
     _draw_spectrum(
         pdf,

@@ -144,6 +144,60 @@ class CatalogExcelTests(TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(CatalogItem.objects.count(), 2)
 
+    def test_description_is_plain_text_in_excel(self):
+        self.cdc.description = (
+            '<table><tbody><tr><th>Modelo</th><td>CDC-2</td></tr>'
+            '<tr><th>Ficha técnica</th><td><a href="https://x.com/cdc.pdf" '
+            'target="_blank" rel="noopener noreferrer">Ver información</a></td></tr>'
+            '</tbody></table>'
+        )
+        self.cdc.save()
+        sheet = load_workbook(build_catalog_workbook())[PRODUCTS_SHEET]
+        headers = [cell.value for cell in sheet[1]]
+        cdc = next(row for row in sheet.iter_rows(min_row=2, values_only=True) if row[1] == "CDC-2")
+
+        self.assertEqual(
+            cdc[column(headers, "Descripción") - 1],
+            "Modelo: CDC-2\nFicha técnica: https://x.com/cdc.pdf",
+        )
+        result = import_catalog_workbook(build_catalog_workbook())
+        self.assertTrue(result.ok, result.errors)
+        self.assertEqual(result.updated, 0)
+
+    def test_plain_text_description_is_imported_as_html(self):
+        def edit(sheet, headers):
+            for row in sheet.iter_rows(min_row=2):
+                if row[1].value == "AP-151":
+                    row[column(headers, "Descripción") - 1].value = (
+                        "Asa de poliamida.\n\nColor: Negro\nFicha: https://x.com/a.pdf\n- Uso rudo"
+                    )
+
+        result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+        self.assertTrue(result.ok, result.errors)
+        self.ap.refresh_from_db()
+        self.assertEqual(
+            self.ap.description,
+            "<p>Asa de poliamida.</p>"
+            "<table><tbody><tr><th>Color</th><td>Negro</td></tr>"
+            '<tr><th>Ficha</th><td><a href="https://x.com/a.pdf" target="_blank" '
+            'rel="noopener noreferrer">Ver información</a></td></tr></tbody></table>'
+            "<ul><li>Uso rudo</li></ul>",
+        )
+
+    def test_old_html_header_still_imports(self):
+        def edit(sheet, headers):
+            sheet.cell(row=1, column=column(headers, "Descripción")).value = "Descripción (HTML)"
+            for row in sheet.iter_rows(min_row=2):
+                if row[1].value == "AP-151":
+                    row[column(headers, "Descripción") - 1].value = "<p>Nueva <script>x</script></p>"
+
+        result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+        self.assertTrue(result.ok, result.errors)
+        self.ap.refresh_from_db()
+        self.assertEqual(self.ap.description, "<p>Nueva x</p>")
+
     def test_template_has_headers_only(self):
         sheet = load_workbook(build_catalog_workbook(template=True))[PRODUCTS_SHEET]
         self.assertEqual(sheet.max_row, 1)

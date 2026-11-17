@@ -5920,3 +5920,51 @@ button {
   font-size: 12.5px;
   font-weight: 700;
 }
+
+
+/* =========================================================
+   PÁGINA A PANTALLA COMPLETA
+   Sin fondo azul alrededor: la aplicación ocupa todo
+   el ancho en teléfono, tableta y computadora.
+   ========================================================= */
+
+html,
+body {
+  background: var(--bg);
+}
+
+body {
+  padding: 0;
+}
+
+.phone,
+.phone.app-shell,
+.phone.home-shell,
+.phone.app-shell:not(.home-shell) {
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/*
+ * El contenido se mantiene centrado y con un ancho
+ * cómodo de lectura en pantallas grandes.
+ */
+.home-content,
+.app-shell:not(.home-shell) > .page {
+  width: 100%;
+  max-width: 1240px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+/*
+ * Sin el degradado propio de .page, para que no se
+ * marque una franja al centrar el contenido.
+ */
+.app-shell:not(.home-shell) > .page {
+  background: transparent;
+}

@@ -942,35 +942,8 @@ function hideMeasurementResult() {
       "measurement-result"
     );
 
-
   if (result) {
-
-    result.hidden =
-      true;
-
-  }
-
-
-  for (
-    var index = 1;
-    index <= 4;
-    index += 1
-  ) {
-
-    var state =
-      document.getElementById(
-        "measurement-result-state-"
-        + index
-      );
-
-
-    if (state) {
-
-      state.hidden =
-        true;
-
-    }
-
+    result.hidden = true;
   }
 }
 
@@ -982,50 +955,13 @@ function updateMeasurementFolioDisplay() {
       "measurement-result-folio"
     );
 
-
   if (folio) {
-
-    if (currentMeasurementFolio) {
-
-      folio.textContent =
-        "Folio "
-        + currentMeasurementFolio;
-
-    } else {
-
-      folio.textContent =
-        "Genera el PDF para obtener tu folio";
-
-    }
-
-  }
-
-
-  var inlineFolio =
-    document.getElementById(
-      "measurement-result-folio-inline-3"
-    );
-
-
-  if (inlineFolio) {
-
-    inlineFolio.textContent =
+    folio.textContent =
       currentMeasurementFolio
-      || "pendiente";
-
+        ? "Folio " + currentMeasurementFolio
+        : "Genera el PDF para obtener tu folio";
   }
-
 }
-
-// =====================================================
-// CONTENIDO DE LAS TARJETAS DE RESULTADO
-// =====================================================
-
-var RESULT_LEVELS = {
-  low: { label: "BAJA", word: "baja", cls: "is-low" },
-  medium: { label: "MEDIA", word: "media", cls: "is-medium" },
-  high: { label: "ALTA", word: "alta", cls: "is-high" },
-};
 
 
 // Miles con coma: 2502 -> "2,502"
@@ -1059,504 +995,973 @@ function setResultText(id, text) {
 }
 
 
-function fillResultCards(data) {
+var RESULT_LEVELS = {
+  low: { label: "BAJA", cls: "is-low" },
+  medium: { label: "MEDIA", cls: "is-medium" },
+  high: { label: "ALTA", cls: "is-high" },
+};
 
-  var vibration =
-    document.getElementById(
-      "measurement-result-vibration"
-    );
-
-  // Sin datos (la medición falló): solo el aviso de la tarjeta 1
-  if (!data) {
-
-    if (vibration) {
-      vibration.hidden = true;
-    }
-
-    setResultText(
-      "measurement-result-title-1",
-      "No se obtuvo una lectura clara."
-    );
-
-    setResultText(
-      "measurement-result-text-1",
-      "Intenta de nuevo apoyando mejor el teléfono. "
-      + "Si sigue igual, continúa con la selección de tu "
-      + "soporte con el peso de tu máquina o equipo."
-    );
-
-    return;
-  }
-
-
-  // ---- Vibración medida (todas las tarjetas) ----
-  var level =
-    RESULT_LEVELS[data.level]
-    || RESULT_LEVELS.low;
-
-  var levelChip =
-    document.getElementById(
-      "measurement-result-level"
-    );
-
-  if (levelChip) {
-
-    levelChip.textContent =
-      "VIBRACIÓN " + level.label;
-
-    levelChip.className =
-      "measurement-result-level " + level.cls;
-  }
-
-  setResultText(
-    "measurement-result-rms",
-    data.rms_ms2.toFixed(2) + " m/s²"
-  );
-
-  setResultText(
-    "measurement-result-peak",
-    data.peak_ms2.toFixed(2) + " m/s²"
-  );
-
-  setResultText(
-    "measurement-result-impacts",
-    data.impacts
-      ? (
-        "El pico es "
-        + Math.round(data.crest)
-        + " veces el RMS: hubo golpes o se movió el teléfono. "
-        + "Repite la medición para confirmar."
-      )
-      : ""
-  );
-
-  setResultText(
-    "measurement-result-limit",
-    data.accel_limit_exceeded
-      ? (
-        "Se sobrepasó el límite del acelerómetro ("
-        + data.accel_limit_hz
-        + " Hz · "
-        + formatThousands(data.accel_limit_rpm)
-        + " rpm): la frecuencia de abajo puede no ser la real."
-      )
-      : ""
-  );
-
-  if (vibration) {
-    vibration.hidden = false;
-  }
-
-
-  // ---- Frecuencia ----
-  var hasHz =
-    typeof data.dominant_hz === "number";
-
-  var frequencyText =
-    hasHz
-      ? (
-        data.dominant_hz.toFixed(1)
-        + " Hz · "
-        + formatThousands(data.dominant_rpm)
-        + " rpm"
-      )
-      : "";
-
-  ["2", "3", "4"].forEach(function (n) {
-    setResultText(
-      "measurement-result-frequency-" + n,
-      frequencyText
-    );
-  });
-
-  var limitHz =
-    Math.floor(data.f_max_hz || 0);
-
-
-  // Tarjeta 1: no hubo frecuencia clara, pero la vibración sí se midió
-  setResultText(
-    "measurement-result-title-1",
-    data.frequency_status === "not_found"
-      ? "No se detectó la frecuencia de placa."
-      : "No se detectó una frecuencia clara."
-  );
-
-  setResultText(
-    "measurement-result-text-1",
-    "La vibración sí se midió (arriba). Este teléfono solo "
-    + "detecta frecuencias hasta "
-    + limitHz
-    + " Hz ("
-    + formatThousands(limitHz * 60)
-    + " rpm). Repite apoyando mejor el teléfono o continúa "
-    + "la selección con el peso de tu máquina."
-  );
-
-
-  // Tarjeta 2: cerca del límite del teléfono
-  setResultText(
-    "measurement-result-text-2",
-    "Este teléfono detecta hasta "
-    + limitHz
-    + " Hz. Tómala con reserva y, si puedes, repite la medición."
-  );
-
-
-  // Tarjetas 3 y 4: el sello depende de si hubo golpes
-  ["3", "4"].forEach(function (n) {
-
-    var quality =
-      document.getElementById(
-        "measurement-result-quality-" + n
-      );
-
-    if (!quality) {
-      return;
-    }
-
-    quality.textContent =
-      data.impacts
-        ? "⚠ Hubo golpes durante la medición"
-        : (
-          n === "4"
-            ? "✓ Frecuencia confirmada"
-            : "✓ Señal estable y clara"
-        );
-
-    quality.classList.toggle(
-      "is-warning",
-      !!data.impacts
-    );
-  });
-
-
-  // Tarjeta 3: aviso de posible reflejo cerca del límite
-  var reflectionNote = "";
-
-  if (
-    hasHz
-    && data.frequency_status === "clear"
-    && data.dominant_hz > 0.3 * data.sample_rate_hz
-  ) {
-    reflectionNote =
-      "Podría ser un reflejo de "
-      + Math.abs(data.dominant_hz - data.sample_rate_hz).toFixed(1)
-      + " Hz por el límite del teléfono.";
-  }
-
-  setResultText(
-    "measurement-result-note-3",
-    reflectionNote
-  );
-
-  // Aviso de frecuencia baja solo cuando aplica
-  var lowFrequency =
-    document.getElementById(
-      "measurement-result-low-frequency"
-    );
-
-  if (lowFrequency) {
-    lowFrequency.hidden =
-      !(hasHz && data.dominant_hz < 25);
-  }
-
-
-  // Tarjeta 4: por qué está confirmada (sonido o placa)
-  var confirmation =
-    data.frequency_message || "";
-
-  var cut =
-    confirmation.indexOf(". ");
-
-  // El mensaje del alias empieza repitiendo "X Hz ≈ Y rpm."
-  if (
-    data.frequency_status === "aliased_confirmed"
-    && cut >= 0
-  ) {
-    confirmation =
-      confirmation.slice(cut + 2);
-  }
-
-  setResultText(
-    "measurement-result-note-4",
-    confirmation
-  );
-}
-
-function showMeasurementResult(
-  stateNumber,
-  data
-) {
-
-  var result =
-    document.getElementById(
-      "measurement-result"
-    );
-
-
-  if (!result) {
-
-    return;
-
-  }
-
-  hideMeasurementResult();
-
-
-updateMeasurementFolioDisplay();
-
-  fillResultCards(
-    data
-  );
-
-
-  // Sección 7.5: resultado del micrófono, aparte del acelerómetro
-  var micBlock =
-    document.getElementById(
-      "measurement-result-mic"
-    );
-
-  if (micBlock) {
-
-    var micFrequency = "";
-    var micNote = "";
-
-    if (micStatus === "used" && data && typeof data.acoustic_hz === "number") {
-
-      micFrequency =
-        data.acoustic_hz.toFixed(1)
-        + " Hz · "
-        + formatThousands(data.acoustic_rpm)
-        + " rpm";
-
-      micNote =
-        "Identificada por "
-        + data.acoustic_harmonics
-        + " armónicos del sonido de la máquina.";
-
-    } else if (micStatus === "used") {
-
-      micNote =
-        "No se identificó una frecuencia por sonido.";
-
-    } else if (micStatus === "denied") {
-
-      micNote =
-        "No se grabó sonido: el navegador no dio permiso "
-        + "de micrófono.";
-
-    } else if (micStatus === "failed") {
-
-      micNote =
-        "No se pudo medir con el micrófono. Intenta de nuevo.";
-
-    } else if (micStatus === "skipped") {
-
-      micNote =
-        "No se usó el micrófono.";
-
-    }
-
-    setResultText(
-      "measurement-result-mic-frequency",
-      micFrequency
-    );
-
-    setResultText(
-      "measurement-result-mic-note",
-      micNote
-    );
-
-    // Solo aparece si la máquina rebasó el límite del acelerómetro
-    micBlock.hidden =
-      !data || micStatus === "not_needed";
-
-  }
-
-  var micManual =
-    document.getElementById(
-      "measurement-result-mic-manual"
-    );
-
-  if (micManual) {
-    micManual.hidden =
-      !data
-      || !pendingAccelData
-      || micStatus === "used";
-  }
-
-
-  var selectedState =
-    document.getElementById(
-      "measurement-result-state-"
-      + stateNumber
-    );
-
-
-  if (!selectedState) {
-
-    return;
-
-  }
-
-
-  result.hidden =
-    false;
-
-  selectedState.hidden =
-    false;
-
-
-  /*
-   * Llevamos al usuario
-   * al resultado.
-   */
-  window.setTimeout(
-    function () {
-
-      result.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-
-    },
-    150
-  );
-}
 
 // =====================================================
-// ACELERÓMETRO PRINCIPAL -> MICRÓFONO SI SE REBASA EL LÍMITE
+// MEDICIÓN GUIADA
+// Primero se pregunta, después se mide. Las respuestas deciden
+// el sensor; el servidor decide qué sigue (apps/vibration/guided.py)
+// y esta pantalla solo lo muestra.
 // =====================================================
 
-// "not_needed" | "skipped" | "denied" | "used" | "failed"
+var ACCEL_RPM_LIMIT = 1600;
+var MIN_RPM = 60;
+var MAX_RPM = 30000;
+
+var guidedAnswers = {
+  machine: null,
+  plate: null,        // 870 | 1150 | 1750 | 3450 | "none"
+  rpm: null,          // rpm escritas (velocidad variable o bandas rápida)
+  rpmUnknown: false,  // «No sé» en velocidad variable
+  speed: null,        // bandas: slow | fast | unknown
+  belts: null,        // respuesta a la pregunta de bandas (2.3)
+};
+
+// La opción con la que se llenó el segundo dato
+var guidedConfirmedMachine = null;
+
+// "not_needed" | "used" | "skipped" | "denied" | "failed"
 var micStatus = "not_needed";
 
-// Datos de la etapa del acelerómetro mientras se decide si usar micrófono
+// Muestras y análisis del acelerómetro de la medición actual
 var pendingAccelSamples = null;
 var pendingAccelData = null;
-
-// true cuando el micrófono se pidió con el botón, sin que se rebasara el límite
-var micOfferManual = false;
-var micStatusBeforeManual = "not_needed";
 
 var micPhaseTimer = null;
 var micPhaseStartedAt = 0;
 var isMicPhaseRunning = false;
 
+var guidedEls = {
+  root: document.getElementById("guided"),
+  summaryText: document.getElementById("guided-summary-text"),
+  change: document.getElementById("guided-change"),
+  machineContinue: document.getElementById("guided-machine-continue"),
+  secondContinue: document.getElementById("guided-second-continue"),
+  secondTitle: document.getElementById("guided-second-title-text"),
+  plate: document.getElementById("guided-plate"),
+  speed: document.getElementById("guided-speed"),
+  rpmBlock: document.getElementById("guided-rpm"),
+  rpmInput: document.getElementById("guided-rpm-input"),
+  rpmLabel: document.getElementById("guided-rpm-label"),
+  rpmHelp: document.getElementById("guided-rpm-help"),
+  rpmUnknown: document.getElementById("guided-rpm-unknown"),
+  rpmError: document.getElementById("guided-rpm-error"),
+  plan1: document.getElementById("guided-plan-1"),
+  plan2: document.getElementById("guided-plan-2"),
+  impactTip: document.getElementById("guided-impact-tip"),
+  primary: document.getElementById("guided-primary"),
+  secondary: document.getElementById("guided-secondary"),
+};
 
-// Elige la tarjeta según el resultado del acelerómetro
-function showAccelerometerResult(data) {
 
-  var status = data.frequency_status;
+function scrollToElement(element) {
 
-  if (
-    status === "unclear"
-    || data.dominant_hz === null
-    || data.dominant_hz === undefined
-  ) {
-    // Sin frecuencia clara
-    showMeasurementResult(1, data);
+  if (!element || !element.scrollIntoView) {
+    return;
+  }
 
-  } else if (status === "near_limit") {
-    // Cerca del límite físico (0.40*fs – 0.45*fs)
-    showMeasurementResult(2, data);
+  window.setTimeout(function () {
+    element.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 120);
+}
 
+
+// Muestra solo lo que corresponde a la fase:
+// machine (1.1) · second (1.2–1.4) · ready (1.5) · result (3.x / 4.x)
+function setGuidedPhase(phase) {
+
+  if (guidedEls.root) {
+    guidedEls.root.setAttribute("data-phase", phase);
+  }
+
+  document
+    .querySelectorAll("[data-guided-show]")
+    .forEach(function (element) {
+      var phases =
+        element.getAttribute("data-guided-show").split(" ");
+      element.hidden = phases.indexOf(phase) === -1;
+    });
+
+  if (phase !== "result") {
+    hideMeasurementResult();
+  }
+}
+
+
+function isRpmValid(value) {
+  return (
+    typeof value === "number"
+    && isFinite(value)
+    && value >= MIN_RPM
+    && value <= MAX_RPM
+  );
+}
+
+
+// Las rpm que indicó el cliente (null si no las dio)
+function declaredRpm() {
+
+  var a = guidedAnswers;
+
+  if (a.machine === "direct") {
+    return typeof a.plate === "number" ? a.plate : null;
+  }
+
+  if (a.machine === "variable") {
+    return a.rpmUnknown ? null : a.rpm;
+  }
+
+  if (a.machine === "belts" && a.speed === "fast") {
+    return a.rpm;
+  }
+
+  return null;
+}
+
+
+// Lo que viaja al servidor junto con las muestras
+function guidedPayload() {
+
+  if (!guidedAnswers.machine) {
+    return null;
+  }
+
+  return {
+    machine: guidedAnswers.machine,
+    rpm: declaredRpm(),
+    speed:
+      guidedAnswers.machine === "belts"
+        ? guidedAnswers.speed
+        : null,
+    belts: guidedAnswers.belts,
+    mic: micStatus,
+  };
+}
+
+
+function guidedSummaryText() {
+
+  var a = guidedAnswers;
+  var rpm = declaredRpm();
+  var rpmText = rpm ? formatThousands(rpm) + " rpm" : "rpm sin dato";
+
+  if (a.machine === "direct") {
+    return "Motor directo · " + rpmText;
+  }
+
+  if (a.machine === "variable") {
+    return "Velocidad variable · " + rpmText;
+  }
+
+  if (a.machine === "belts") {
+    if (a.speed === "slow") {
+      return "Con bandas · menos de 1,600 rpm";
+    }
+    if (a.speed === "fast" && rpm) {
+      return "Con bandas · " + rpmText;
+    }
+    return "Con bandas, poleas o pistones";
+  }
+
+  if (a.machine === "impact") {
+    return "De golpe";
+  }
+
+  return "No sé cómo se mueve";
+}
+
+
+function renderSummary(text) {
+
+  if (guidedEls.summaryText) {
+    guidedEls.summaryText.textContent =
+      text || guidedSummaryText();
+  }
+}
+
+
+// «Así la vamos a medir»
+function renderPlan() {
+
+  var a = guidedAnswers;
+  var rpm = declaredRpm();
+  var first = "Acelerómetro · 10 s · nivel de vibración";
+  var second;
+
+  if (a.machine === "impact") {
+    first = "Acelerómetro · 10 s · nivel, pico y golpes";
+    second =
+      "Sin frecuencia: en una máquina de golpe cuentan el pico "
+      + "y los golpes";
+  } else if (a.machine === "belts" && a.speed === "slow") {
+    second =
+      "Sin micrófono: a menos de 1,600 rpm el acelerómetro lee "
+      + "la frecuencia";
   } else if (
-    status === "aliased_confirmed"
-    || status === "confirmed"
+    a.machine === "unknown"
+    || (a.machine === "belts" && a.speed === "unknown")
+    || (a.machine === "direct" && a.plate === "none")
+    || (a.machine === "variable" && a.rpmUnknown)
   ) {
-    // Frecuencia resuelta con RPM de placa
-    showMeasurementResult(4, data);
-
+    second =
+      "Sin micrófono: te mostramos la lectura, sin comprobar";
+  } else if (rpm && rpm <= ACCEL_RPM_LIMIT) {
+    second =
+      "Micrófono solo si vibra muy poco · comprueba las rpm";
   } else {
-    // "clear" o cualquier otro: frecuencia confiable
-    showMeasurementResult(3, data);
+    second =
+      "Micrófono · 10 s en silencio · comprueba las rpm";
+  }
+
+  if (guidedEls.plan1) {
+    guidedEls.plan1.textContent = first;
+  }
+
+  if (guidedEls.plan2) {
+    guidedEls.plan2.textContent = second;
+  }
+}
+
+
+function secondStepComplete() {
+
+  var a = guidedAnswers;
+
+  if (a.machine === "direct") {
+    return a.plate !== null;
+  }
+
+  if (a.machine === "variable") {
+    return a.rpmUnknown || isRpmValid(a.rpm);
+  }
+
+  if (a.machine === "belts") {
+    if (a.speed === "fast") {
+      return isRpmValid(a.rpm);
+    }
+    return a.speed !== null;
+  }
+
+  return true;
+}
+
+
+function renderSecondStep() {
+
+  var a = guidedAnswers;
+  var machine = a.machine;
+
+  if (guidedEls.secondTitle) {
+    guidedEls.secondTitle.textContent = {
+      direct: "RPM de la placa del motor",
+      variable: "¿A cuántas rpm está trabajando?",
+      belts: "¿A qué velocidad gira la máquina, no el motor?",
+    }[machine] || "";
+  }
+
+  if (guidedEls.plate) {
+    guidedEls.plate.hidden = machine !== "direct";
+  }
+
+  if (guidedEls.speed) {
+    guidedEls.speed.hidden = machine !== "belts";
+  }
+
+  var showRpm =
+    machine === "variable"
+    || (machine === "belts" && a.speed === "fast");
+
+  if (guidedEls.rpmBlock) {
+    guidedEls.rpmBlock.hidden = !showRpm;
+  }
+
+  if (guidedEls.rpmLabel) {
+    guidedEls.rpmLabel.textContent =
+      machine === "belts" ? "RPM de la máquina" : "RPM de trabajo";
+  }
+
+  if (guidedEls.rpmHelp) {
+    guidedEls.rpmHelp.textContent =
+      machine === "belts"
+        ? "Las rpm de la máquina, no las del motor."
+        : "En un CNC es el valor S del programa. En un torno o "
+          + "taladro, la posición de la palanca o de la banda.";
+  }
+
+  if (guidedEls.rpmUnknown) {
+    guidedEls.rpmUnknown.hidden = machine !== "variable";
+    guidedEls.rpmUnknown.setAttribute(
+      "aria-pressed",
+      String(!!a.rpmUnknown)
+    );
+  }
+
+  document
+    .querySelectorAll("[data-plate-rpm]")
+    .forEach(function (button) {
+      var value = button.getAttribute("data-plate-rpm");
+      var selected =
+        value === "none"
+          ? a.plate === "none"
+          : Number(value) === a.plate;
+      button.setAttribute("aria-pressed", String(selected));
+    });
+
+  document
+    .querySelectorAll("input[name='guided-speed']")
+    .forEach(function (input) {
+      input.checked = input.value === a.speed;
+      input.closest(".guided-option").classList.toggle(
+        "is-selected",
+        input.checked
+      );
+    });
+
+  if (guidedEls.rpmInput) {
+    var typed = parseFloat(guidedEls.rpmInput.value);
+    if (a.rpm !== null && typed !== a.rpm) {
+      guidedEls.rpmInput.value = a.rpm;
+    }
+    if (a.rpm === null && !a.rpmUnknown && isNaN(typed)) {
+      guidedEls.rpmInput.value = "";
+    }
+  }
+
+  if (guidedEls.rpmError) {
+    var raw = guidedEls.rpmInput ? guidedEls.rpmInput.value : "";
+    guidedEls.rpmError.hidden =
+      !showRpm
+      || raw === ""
+      || a.rpmUnknown
+      || isRpmValid(a.rpm);
+  }
+
+  if (guidedEls.secondContinue) {
+    guidedEls.secondContinue.disabled = !secondStepComplete();
+  }
+
+  renderSummary();
+  renderPlan();
+}
+
+
+// Paso 1.5: listo para medir. Si ya hay una medición, se comprueba
+// con esa misma medición y las respuestas nuevas.
+function goToReady() {
+
+  renderSummary();
+  renderPlan();
+
+  if (guidedEls.impactTip) {
+    guidedEls.impactTip.hidden = guidedAnswers.machine !== "impact";
+  }
+
+  setGuidedPhase("ready");
+
+  if (pendingAccelSamples && pendingAccelSamples.length) {
+    micStatus = "not_needed";
+    lastAcousticPayload = null;
+    reevaluateMeasurement();
+    return;
+  }
+
+  scrollToElement(guidedEls.root);
+}
+
+
+function needsSecondStep(machine) {
+  return (
+    machine === "direct"
+    || machine === "variable"
+    || machine === "belts"
+  );
+}
+
+
+function continueFromMachine() {
+
+  var machine = guidedAnswers.machine;
+
+  if (!machine) {
+    return;
+  }
+
+  // Otra opción: el segundo dato empieza de cero
+  if (machine !== guidedConfirmedMachine) {
+    guidedAnswers.plate = null;
+    guidedAnswers.rpm = null;
+    guidedAnswers.rpmUnknown = false;
+    guidedAnswers.speed = null;
+    if (guidedEls.rpmInput) {
+      guidedEls.rpmInput.value = "";
+    }
+  }
+
+  guidedConfirmedMachine = machine;
+  guidedAnswers.belts = null;
+
+  if (needsSecondStep(machine)) {
+    setGuidedPhase("second");
+    renderSecondStep();
+    scrollToElement(guidedEls.root);
+    return;
+  }
+
+  goToReady();
+}
+
+
+function continueFromSecond() {
+
+  if (!secondStepComplete()) {
+    return;
+  }
+
+  guidedAnswers.belts = null;
+  goToReady();
+}
+
+
+// =====================================================
+// RESPUESTA DEL SERVIDOR: VENTANA O RESULTADO
+// =====================================================
+
+function analyzingUi() {
+
+  if (els.simpleKicker) {
+    els.simpleKicker.textContent = "ANALIZANDO...";
+  }
+
+  setStatus("Analizando...", true);
+}
+
+
+// Vuelve a evaluar las mismas muestras con las respuestas actuales
+function reevaluateMeasurement() {
+
+  if (!pendingAccelSamples) {
+    return;
+  }
+
+  analyzingUi();
+
+  analyzeSampleSet(pendingAccelSamples)
+    .then(handleGuidedResponse)
+    .catch(function (error) {
+      console.error("[SMAV GUIADA]", error);
+      showGuidedError(
+        "No se pudo procesar la medición. "
+        + "Intenta realizarla nuevamente."
+      );
+    });
+}
+
+
+function handleGuidedResponse(data) {
+
+  updateReadout(data);
+
+  pendingAccelData = data;
+
+  smavSetSimpleFinished();
+
+  setStatus("Medición completada", false);
+
+  var guided = data.guided;
+
+  if (guided && guided.step === "mic") {
+    openMicWindow(guided);
+    return;
+  }
+
+  if (guided && guided.step === "belts_question") {
+    openBeltsWindow(guided);
+    return;
+  }
+
+  showGuidedResult(data);
+}
+
+
+function setModalVisible(id, visible) {
+
+  var modal =
+    document.getElementById(id);
+
+  if (modal) {
+    modal.hidden = !visible;
+  }
+
+  if (visible && modal) {
+    var first = modal.querySelector("button");
+    if (first) {
+      window.setTimeout(function () { first.focus(); }, 60);
+    }
   }
 }
 
 
 function setMicModalVisible(visible) {
-
-  var modal =
-    document.getElementById(
-      "measurement-mic-modal"
-    );
-
-  if (modal) {
-    modal.hidden = !visible;
-  }
+  setModalVisible("measurement-mic-modal", visible);
 }
 
 
-// Alertas: se rebasó el límite y se usará el micrófono
-function offerMicrophoneMeasurement(samples, data, manual) {
+// 2.1 / 2.2: hay que comprobar las rpm con el micrófono
+function openMicWindow(guided) {
 
-  pendingAccelSamples = samples;
-  pendingAccelData = data;
+  setResultText("measurement-limit-title", guided.window_title);
+  setResultText("measurement-limit-text", guided.window_text);
 
-  micOfferManual = !!manual;
-
-  // A pedido: solo la alerta de silencio; el límite no se rebasó
-  var limitAlert =
-    document.getElementById(
-      "measurement-limit-alert"
-    );
-
-  if (limitAlert) {
-    limitAlert.hidden = micOfferManual;
-  }
-
-  var skipButton =
-    document.getElementById(
-      "btn-mic-skip"
-    );
-
-  if (skipButton) {
-    skipButton.textContent =
-      micOfferManual
-        ? "Cancelar"
-        : "Ver resultado sin micrófono";
-  }
-
-  if (micOfferManual) {
-    micStatusBeforeManual = micStatus;
-    setMicModalVisible(true);
-    return;
-  }
-
-  setResultText(
-    "measurement-limit-text",
-    "La máquina gira más rápido de lo que el acelerómetro puede medir ("
-    + data.accel_limit_hz
-    + " Hz · "
-    + formatThousands(data.accel_limit_rpm)
-    + " rpm). La frecuencia que marca puede no ser la real."
-  );
-
-  setStatus(
-    "Se sobrepasó el límite del acelerómetro.",
-    false
-  );
+  setStatus("Falta comprobar las rpm.", false);
 
   setMicModalVisible(true);
 }
 
 
-// "Ver resultado sin micrófono"
+// 2.3: vibración fuerte más lenta que el motor
+function openBeltsWindow(guided) {
+
+  setResultText(
+    "guided-belts-reading",
+    guided.reading_hz.toFixed(1)
+    + " Hz · "
+    + formatThousands(guided.reading_rpm)
+    + " rpm"
+  );
+
+  setResultText(
+    "guided-belts-motor",
+    "Tu motor gira a " + formatThousands(guided.motor_rpm) + " rpm."
+  );
+
+  setModalVisible("measurement-belts-modal", true);
+}
+
+
+function answerBelts(answer) {
+
+  setModalVisible("measurement-belts-modal", false);
+
+  guidedAnswers.belts = answer;
+
+  reevaluateMeasurement();
+}
+
+
+// «Ver resultado sin comprobar»
 function skipMicrophoneMeasurement() {
 
   setMicModalVisible(false);
 
-  // A pedido: "Cancelar" deja el resultado como estaba
-  if (micOfferManual) {
+  micStatus = "skipped";
+  lastAcousticPayload = null;
+
+  reevaluateMeasurement();
+}
+
+
+var BADGE_TEXT = {
+  confirmed: "✓ Confirmada",
+  accel: "✓ Medida con el acelerómetro",
+  impact: "Medición de golpes",
+  pending: "Por confirmar",
+};
+
+
+function setGuidedAction(button, action, label) {
+
+  if (!button) {
     return;
   }
 
-  micStatus = "skipped";
+  button.hidden = !action;
+  button.textContent = label || "";
+  button.setAttribute("data-action", action || "");
+}
 
-  if (pendingAccelData) {
-    showAccelerometerResult(pendingAccelData);
+
+function renderGuidedLines(title, lines) {
+
+  var box = document.getElementById("guided-lines-box");
+  var list = document.getElementById("guided-lines");
+
+  if (!box || !list) {
+    return;
   }
+
+  setResultText("guided-lines-title", title);
+
+  list.textContent = "";
+
+  (lines || []).forEach(function (line) {
+    var item = document.createElement("li");
+    item.className = "is-" + (line.kind || "info");
+
+    var text = document.createElement("span");
+
+    if (line.label) {
+      var label = document.createElement("strong");
+      label.textContent = line.label + " ";
+      text.appendChild(label);
+    }
+
+    text.appendChild(document.createTextNode(line.text || ""));
+    item.appendChild(text);
+    list.appendChild(item);
+  });
+
+  box.hidden = !(lines && lines.length);
+}
+
+
+function showResultCard() {
+
+  var result =
+    document.getElementById("measurement-result");
+
+  setGuidedPhase("result");
+
+  if (result) {
+    result.hidden = false;
+    scrollToElement(result);
+  }
+}
+
+
+// Una sola tarjeta con su etiqueta (3.1 – 4.3)
+function showGuidedResult(data) {
+
+  var guided = data.guided || null;
+
+  // Cada resultado tiene su propio PDF y folio
+  currentMeasurementToken = createMeasurementToken();
+  currentMeasurementFolio = "";
+  updateMeasurementFolioDisplay();
+
+  renderSummary(guided ? guided.summary : "");
+
+  var isImpact = guided && guided.status === "impact";
+
+  // ---- Nivel de vibración ----
+  var level =
+    RESULT_LEVELS[data.level] || RESULT_LEVELS.low;
+
+  var levelChip =
+    document.getElementById("measurement-result-level");
+
+  if (levelChip) {
+    levelChip.textContent = "VIBRACIÓN " + level.label;
+    levelChip.className = "measurement-result-level " + level.cls;
+    levelChip.hidden = !!isImpact;
+  }
+
+  setResultText("measurement-result-rms", data.rms_ms2.toFixed(2) + " m/s²");
+  setResultText("measurement-result-peak", data.peak_ms2.toFixed(2) + " m/s²");
+  setResultText("measurement-result-hits", String(data.impact_count || 0));
+
+  var hits = document.getElementById("measurement-result-hits-wrap");
+  if (hits) {
+    hits.hidden = !isImpact;
+  }
+
+  setResultText(
+    "guided-level-note",
+    guided && guided.level_note
+      ? "El celular mide el nivel hasta "
+        + data.accel_limit_hz
+        + " Hz. En una máquina tan rápida el valor real puede ser mayor."
+      : ""
+  );
+
+  var vibration =
+    document.getElementById("measurement-result-vibration");
+
+  if (vibration) {
+    vibration.hidden = false;
+  }
+
+  // ---- Frecuencia ----
+  var hz = guided ? guided.frequency_hz : data.dominant_hz;
+  var rpm = guided ? guided.frequency_rpm : data.dominant_rpm;
+  var caption = guided ? guided.frequency_caption : "";
+
+  var frequencyValue =
+    document.getElementById("guided-frequency-value");
+
+  if (frequencyValue) {
+    frequencyValue.classList.toggle("is-text", typeof hz !== "number");
+  }
+
+  if (typeof hz === "number") {
+    setResultText(
+      "guided-frequency-value",
+      hz.toFixed(1) + " Hz · " + formatThousands(rpm) + " rpm"
+    );
+    setResultText("guided-frequency-caption", caption);
+  } else {
+    setResultText(
+      "guided-frequency-value",
+      caption || "Sin frecuencia clara"
+    );
+    setResultText("guided-frequency-caption", "");
+  }
+
+  // ---- Etiqueta ----
+  var badge = document.getElementById("guided-badge");
+
+  if (badge) {
+    var status = guided ? guided.status : "";
+    badge.textContent = BADGE_TEXT[status] || "";
+    badge.setAttribute("data-status", status);
+    badge.hidden = !BADGE_TEXT[status];
+  }
+
+  // ---- Cómo la comprobamos ----
+  renderGuidedLines(
+    guided ? guided.lines_title : "",
+    guided ? guided.lines : []
+  );
+
+  setResultText("guided-advice", guided ? guided.advice : "");
+
+  // ---- Botones ----
+  var action = guided ? guided.action : "pdf";
+
+  setGuidedAction(
+    guidedEls.primary,
+    action,
+    guided ? guided.action_label : "PDF y folio"
+  );
+
+  if (action === "pdf") {
+    setGuidedAction(guidedEls.secondary, "remeasure", "Medir de nuevo");
+  } else {
+    setGuidedAction(guidedEls.secondary, "pdf", "PDF y folio");
+  }
+
+  showResultCard();
+}
+
+
+// La medición no se pudo completar
+function showGuidedError(message) {
+
+  pendingAccelData = null;
+
+  var vibration =
+    document.getElementById("measurement-result-vibration");
+
+  if (vibration) {
+    vibration.hidden = true;
+  }
+
+  setResultText("measurement-result-folio", "");
+  setResultText("guided-frequency-value", "Sin lectura");
+
+  var frequencyValue =
+    document.getElementById("guided-frequency-value");
+
+  if (frequencyValue) {
+    frequencyValue.classList.add("is-text");
+  }
+  setResultText("guided-frequency-caption", "");
+  setResultText("guided-advice", "");
+
+  var badge = document.getElementById("guided-badge");
+  if (badge) {
+    badge.hidden = true;
+  }
+
+  renderGuidedLines("Qué pasó", [
+    { kind: "fail", label: "", text: message },
+    {
+      kind: "info",
+      label: "",
+      text:
+        "Apoya bien el teléfono sobre la máquina encendida "
+        + "y vuelve a medir.",
+    },
+  ]);
+
+  setGuidedAction(guidedEls.primary, "remeasure", "Medir de nuevo");
+  setGuidedAction(guidedEls.secondary, "", "");
+
+  showResultCard();
+}
+
+
+function runGuidedAction(action) {
+
+  if (action === "pdf") {
+    downloadMeasurementPdf();
+    return;
+  }
+
+  if (action === "remeasure") {
+    setGuidedPhase("ready");
+    scrollToElement(els.simpleCard);
+    handleStartMeasurement();
+    return;
+  }
+
+  if (action === "mic") {
+    lastAcousticPayload = null;
+    startMicrophoneMeasurement();
+    return;
+  }
+
+  if (action === "answer") {
+    setGuidedPhase("machine");
+    scrollToElement(guidedEls.root);
+    return;
+  }
+
+  if (action === "speed" || action === "rpm") {
+    setGuidedPhase("second");
+    renderSecondStep();
+    scrollToElement(guidedEls.root);
+  }
+}
+
+
+function initGuided() {
+
+  // 1.1: opciones
+  document
+    .querySelectorAll("input[name='guided-machine']")
+    .forEach(function (input) {
+      input.addEventListener("change", function () {
+        guidedAnswers.machine = input.value;
+
+        document
+          .querySelectorAll("input[name='guided-machine']")
+          .forEach(function (other) {
+            other.closest(".guided-option").classList.toggle(
+              "is-selected",
+              other.checked
+            );
+          });
+
+        if (guidedEls.machineContinue) {
+          guidedEls.machineContinue.disabled = false;
+        }
+      });
+    });
+
+  // «···» abre los demás ejemplos sin elegir la opción (1.1b)
+  document
+    .querySelectorAll(".guided-more")
+    .forEach(function (button) {
+      button.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        var more =
+          button.parentNode.querySelector(".guided-option-more-text");
+        var open = button.getAttribute("aria-expanded") !== "true";
+
+        if (more) {
+          more.hidden = !open;
+        }
+
+        button.setAttribute("aria-expanded", String(open));
+        button.textContent = open ? "Ver menos" : "···";
+      });
+    });
+
+  if (guidedEls.machineContinue) {
+    guidedEls.machineContinue.addEventListener("click", continueFromMachine);
+  }
+
+  // 1.2: rpm de placa
+  document
+    .querySelectorAll("[data-plate-rpm]")
+    .forEach(function (button) {
+      button.addEventListener("click", function () {
+        var value = button.getAttribute("data-plate-rpm");
+        guidedAnswers.plate = value === "none" ? "none" : Number(value);
+        renderSecondStep();
+      });
+    });
+
+  // 1.3: rpm de trabajo
+  if (guidedEls.rpmInput) {
+    guidedEls.rpmInput.addEventListener("input", function () {
+      var value = parseFloat(guidedEls.rpmInput.value);
+      guidedAnswers.rpm = isFinite(value) ? value : null;
+      if (guidedEls.rpmInput.value !== "") {
+        guidedAnswers.rpmUnknown = false;
+      }
+      renderSecondStep();
+    });
+  }
+
+  if (guidedEls.rpmUnknown) {
+    guidedEls.rpmUnknown.addEventListener("click", function () {
+      guidedAnswers.rpmUnknown = !guidedAnswers.rpmUnknown;
+      if (guidedAnswers.rpmUnknown) {
+        guidedAnswers.rpm = null;
+        if (guidedEls.rpmInput) {
+          guidedEls.rpmInput.value = "";
+        }
+      }
+      renderSecondStep();
+    });
+  }
+
+  // 1.4: velocidad con bandas
+  document
+    .querySelectorAll("input[name='guided-speed']")
+    .forEach(function (input) {
+      input.addEventListener("change", function () {
+        guidedAnswers.speed = input.value;
+        renderSecondStep();
+      });
+    });
+
+  if (guidedEls.secondContinue) {
+    guidedEls.secondContinue.addEventListener("click", continueFromSecond);
+  }
+
+  // «Cambiar»
+  if (guidedEls.change) {
+    guidedEls.change.addEventListener("click", function () {
+      setGuidedPhase("machine");
+      scrollToElement(guidedEls.root);
+    });
+  }
+
+  // 2.3: pregunta de bandas
+  var beltsYes = document.getElementById("btn-belts-yes");
+  var beltsNo = document.getElementById("btn-belts-no");
+
+  if (beltsYes) {
+    beltsYes.addEventListener("click", function () {
+      answerBelts("yes");
+    });
+  }
+
+  if (beltsNo) {
+    beltsNo.addEventListener("click", function () {
+      answerBelts("no");
+    });
+  }
+
+  // Botones del resultado
+  [guidedEls.primary, guidedEls.secondary].forEach(function (button) {
+    if (button) {
+      button.addEventListener("click", function () {
+        runGuidedAction(button.getAttribute("data-action"));
+      });
+    }
+  });
+
+  setGuidedPhase("machine");
 }
 
 
@@ -1583,10 +1988,10 @@ function setMicPhaseUi(progress, remainingSeconds) {
 }
 
 
-// "Medir con micrófono · 10 segundos" (el clic permite usar el micrófono en iOS)
+// «Medir con micrófono · 10 segundos» (el clic permite usar el micrófono en iOS)
 function startMicrophoneMeasurement() {
 
-  if (isMicPhaseRunning || !pendingAccelData) {
+  if (isMicPhaseRunning || !pendingAccelSamples) {
     return;
   }
 
@@ -1606,18 +2011,17 @@ function startMicrophoneMeasurement() {
 
         micStatus = "denied";
 
-        showAccelerometerResult(pendingAccelData);
+        reevaluateMeasurement();
 
         return;
       }
 
       isMicPhaseRunning = true;
 
-      hideMeasurementResult();
+      // Se usa la pantalla de medición que ya existe
+      setGuidedPhase("ready");
 
-      if (els.simpleCard && els.simpleCard.scrollIntoView) {
-        els.simpleCard.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      scrollToElement(els.simpleCard);
 
       els.start.disabled = true;
       els.pdf.disabled = true;
@@ -1681,7 +2085,7 @@ function stopMicPhase() {
 
 
 // Terminan los 10 s del micrófono: se analiza junto con las muestras
-// del acelerómetro (cada sensor da su propio resultado)
+// del acelerómetro y las respuestas
 function finishMicrophoneMeasurement() {
 
   stopMicPhase();
@@ -1696,36 +2100,19 @@ function finishMicrophoneMeasurement() {
 
   if (!lastAcousticPayload) {
     micStatus = "failed";
-    smavSetSimpleFinished();
-    showAccelerometerResult(pendingAccelData);
+    reevaluateMeasurement();
     return;
   }
 
-  if (els.simpleKicker) {
-    els.simpleKicker.textContent =
-      "ANALIZANDO...";
-  }
+  micStatus = "used";
+
+  analyzingUi();
 
   analyzeSampleSet(
     pendingAccelSamples
   )
 
-    .then(function (data) {
-
-      micStatus = "used";
-
-      updateReadout(data);
-
-      smavSetSimpleFinished();
-
-      setStatus(
-        "Medición completada",
-        false
-      );
-
-      showAccelerometerResult(data);
-
-    })
+    .then(handleGuidedResponse)
 
     .catch(function (error) {
 
@@ -1738,36 +2125,27 @@ function finishMicrophoneMeasurement() {
 
       lastAcousticPayload = null;
 
-      smavSetSimpleFinished();
-
-      showAccelerometerResult(pendingAccelData);
+      reevaluateMeasurement();
 
     });
 }
 
 
-// "Detener" durante el micrófono: se queda el resultado del acelerómetro
+// «Detener» durante el micrófono: el resultado queda sin comprobar
 function cancelMicrophoneMeasurement() {
 
   stopMicPhase();
 
-  micStatus =
-    micOfferManual
-      ? micStatusBeforeManual
-      : "skipped";
+  micStatus = "skipped";
 
   lastAcousticPayload = null;
-
-  smavSetSimpleFinished();
 
   setStatus(
     "Medición con micrófono cancelada",
     false
   );
 
-  if (pendingAccelData) {
-    showAccelerometerResult(pendingAccelData);
-  }
+  reevaluateMeasurement();
 }
 
 
@@ -1822,8 +2200,11 @@ function finalizeFullMeasurement() {
     );
 
 
-    showMeasurementResult(
-      1
+    showGuidedError(
+      finalSamples && finalSamples.length >= 16
+        ? "Se recibieron pocas muestras del sensor ("
+          + finalSamples.length + ")."
+        : "No se recibieron suficientes datos del acelerómetro."
     );
 
 
@@ -1842,58 +2223,13 @@ function finalizeFullMeasurement() {
     .then(
       function (data) {
 
-        /*
-         * Resultado definitivo.
-         */
-        updateReadout(
-          data
-        );
+        // Medición nueva: el servidor decide si sigue una
+        // ventana (micrófono o bandas) o el resultado
+        pendingAccelSamples = finalSamples;
+        micStatus = "not_needed";
+        lastAcousticPayload = null;
 
-
-        smavSetSimpleFinished();
-
-
-        setStatus(
-          "Medición completada",
-          false
-        );
-
-
-        /*
-         * Selección del estado visual usando frequency_status
-         * del nuevo motor DSP (Sección 7.6 del Libro Maestro).
-         *
-         * RESULTADO 1: señal no clara / sin frecuencia detectada
-         * RESULTADO 2: frecuencia cerca del límite físico del sensor
-         * RESULTADO 3: frecuencia confiable y clara
-         * RESULTADO 4: frecuencia confirmada con datos de placa
-         */
-        // Si la máquina rebasa el límite del acelerómetro se
-        // ofrece medir con el micrófono; si no, va el resultado
-        if (data.accel_limit_exceeded) {
-
-          offerMicrophoneMeasurement(
-            finalSamples,
-            data
-          );
-
-        } else {
-
-          micStatus = "not_needed";
-
-          // Se guardan por si después usan "Medir RPM con micrófono"
-          pendingAccelSamples = finalSamples;
-          pendingAccelData = data;
-
-          showAccelerometerResult(data);
-
-        }
-
-
-        /*
-         * El PDF continúa funcionando
-         * exactamente como antes.
-         */
+        handleGuidedResponse(data);
       }
     )
 
@@ -1919,13 +2255,8 @@ function finalizeFullMeasurement() {
         );
 
 
-        /*
-         * Si el análisis no pudo
-         * producir una lectura válida,
-         * mostramos RESULTADO 1.
-         */
-        showMeasurementResult(
-          1
+        showGuidedError(
+          "No se pudo procesar la medición."
         );
 
       }
@@ -1977,6 +2308,12 @@ function analyzeSampleSet(
   }
   payload.gravity_included = gravityIncluded;
   payload.user_agent = navigator.userAgent || "";
+
+  // Medición guiada: las respuestas deciden el sensor
+  var guided = guidedPayload();
+  if (guided) {
+    payload.guided = guided;
+  }
 
   // Sección 7.5: el audio va en el mismo POST (sin envíos intermedios)
   if (lastAcousticPayload) {
@@ -2143,9 +2480,13 @@ hideMeasurementResult();
 
   pendingAccelData = null;
 
-  micOfferManual = false;
+  guidedAnswers.belts = null;
 
   setMicModalVisible(false);
+
+  setModalVisible("measurement-belts-modal", false);
+
+  setGuidedPhase("ready");
 
   if (isMicPhaseRunning) {
     stopMicPhase();
@@ -2371,6 +2712,10 @@ function requestMeasurementPdfFile() {
     lastAcousticPayload
       ? lastAcousticPayload.audio_sample_rate
       : null,
+
+  // Respuestas de la medición guiada: el PDF dice lo mismo que la pantalla
+  guided:
+    guidedPayload(),
 
   };
 
@@ -2720,6 +3065,12 @@ function handleStartMeasurement() {
     return;
   }
 
+  // Primero se pregunta, después se mide
+  if (!guidedAnswers.machine) {
+    setGuidedPhase("machine");
+    return;
+  }
+
   isStartingMeasurement = true;
 
   if (els.start) {
@@ -2837,20 +3188,7 @@ els.pdf.addEventListener(
     micSkipButton.addEventListener("click", skipMicrophoneMeasurement);
   }
 
-  // Micrófono a pedido desde el resultado
-  var micManualButton = document.getElementById("btn-mic-manual");
-
-  if (micManualButton) {
-    micManualButton.addEventListener("click", function () {
-      if (pendingAccelData && !isMicPhaseRunning) {
-        offerMicrophoneMeasurement(
-          pendingAccelSamples,
-          pendingAccelData,
-          true
-        );
-      }
-    });
-  }
+  initGuided();
 
   // Estado inicial de los lienzos.
 setMeasurementUnit("acceleration");

@@ -28,6 +28,7 @@ from django.views.decorators.http import (
 from apps.core.ratelimit import client_ip, hit, is_limited
 
 from .analysis import analyze_samples
+from .guided import PLATE_RPM_OPTIONS, machine_types_for_template
 from .reports import build_measurement_pdf
 from .models import VibrationMeasurement
 from .serializers import (
@@ -68,6 +69,14 @@ def measure(request):
             "vibration_js_version": (
                 vibration_js_version
             ),
+            # Opciones de «¿Cómo trabaja tu máquina?» (un solo lugar)
+            "machine_types": (
+                machine_types_for_template()
+            ),
+            "plate_rpm_options": [
+                {"value": rpm, "label": f"{rpm:,}"}
+                for rpm in PLATE_RPM_OPTIONS
+            ],
         },
     )
 
@@ -282,6 +291,9 @@ def measurement_pdf(request):
                 "audio_sample_rate": payload.get(
                     "audio_sample_rate"
                 ),
+                "guided": payload.get(
+                    "guided"
+                ),
             }
         )
     )
@@ -330,6 +342,11 @@ def measurement_pdf(request):
             audio_sample_rate=serializer.validated_data.get(
                 "audio_sample_rate"
             ),
+            guided=serializer.validated_data.get(
+                "guided"
+            ),
+            # En el PDF ya no hay ventanas: lo que falte sale «Por confirmar»
+            final=True,
         )
 
     except ValueError as exc:

@@ -44,90 +44,418 @@
       Medir vibración
     </h1>
 
-    <p class="page-lead measurement-intro">
-      Mide con el sensor de tu teléfono la frecuencia de
-      vibración de tu máquina, en Hz.
+    <p
+      class="page-lead measurement-intro"
+      data-guided-show="machine"
+    >
+      Dos datos de tu máquina para saber con qué sensor medirla.
     </p>
 
   </header>
 
 
   <!-- =====================================================
-       INDICACIONES ANTES DE MEDIR
+       MEDICIÓN GUIADA
+       Primero se pregunta, después se mide. Las respuestas
+       deciden el sensor (apps/vibration/guided.py).
        ===================================================== -->
-  <section
-    class="measurement-preparation"
-    aria-label="Indicaciones antes de medir"
+  <div
+    class="guided"
+    id="guided"
+    data-phase="machine"
   >
 
-    <div class="measurement-preparation-item">
-
+    <!-- Resumen de las respuestas -->
+    <div
+      class="guided-summary"
+      id="guided-summary"
+      data-guided-show="second ready result"
+      hidden
+    >
       <span
-        class="measurement-preparation-icon"
+        class="guided-summary-icon"
+        id="guided-summary-icon"
         aria-hidden="true"
+      >✓</span>
+
+      <strong id="guided-summary-text"></strong>
+
+      <button
+        type="button"
+        class="guided-link"
+        id="guided-change"
       >
-        ✓
+        Cambiar
+      </button>
+    </div>
+
+
+    <!-- ===================================================
+         1 · ¿CÓMO TRABAJA TU MÁQUINA?
+         =================================================== -->
+    <section
+      class="guided-step"
+      data-guided-show="machine"
+      aria-labelledby="guided-machine-title"
+    >
+
+      <h2
+        class="guided-step-title"
+        id="guided-machine-title"
+      >
+        <span class="guided-step-number">1</span>
+        ¿Cómo trabaja tu máquina?
+      </h2>
+
+      <div
+        class="guided-options"
+        role="radiogroup"
+        aria-labelledby="guided-machine-title"
+      >
+        {% for option in machine_types %}
+        <label class="guided-option">
+
+          <input
+            type="radio"
+            name="guided-machine"
+            value="{{ option.key }}"
+            class="guided-radio"
+          >
+
+          <span
+            class="guided-option-icon"
+            aria-hidden="true"
+          >
+            {% if option.key == "direct" %}
+            <svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="9" height="8" rx="1.5"/><line x1="11.5" y1="12" x2="15" y2="12"/><circle cx="18.5" cy="12" r="3.5"/></svg>
+            {% elif option.key == "variable" %}
+            <svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><line x1="12" y1="17" x2="16" y2="11"/><circle cx="12" cy="17" r="1"/></svg>
+            {% elif option.key == "belts" %}
+            <svg viewBox="0 0 24 24"><circle cx="6.5" cy="15" r="3.5"/><circle cx="17" cy="9" r="5"/><line x1="5.6" y1="11.6" x2="15.2" y2="4.3"/><line x1="7.6" y1="18.4" x2="18.8" y2="13.7"/></svg>
+            {% elif option.key == "impact" %}
+            <svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="6" rx="1"/><line x1="12" y1="9" x2="12" y2="14"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+            {% else %}
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6"/></svg>
+            {% endif %}
+          </span>
+
+          <span class="guided-option-body">
+
+            <strong class="guided-option-title">
+              {{ option.title }}
+            </strong>
+
+            <span class="guided-option-subtitle">
+              {{ option.subtitle }}
+            </span>
+
+            <span class="guided-option-examples">
+              {{ option.visible }}<span
+                class="guided-option-more-text"
+                hidden
+              >, {{ option.hidden }}</span>
+              {% if option.hidden %}
+              <button
+                type="button"
+                class="guided-more"
+                aria-expanded="false"
+                aria-label="Ver más ejemplos de {{ option.title }}"
+              >···</button>
+              {% endif %}
+            </span>
+
+          </span>
+
+        </label>
+        {% endfor %}
+      </div>
+
+      <button
+        type="button"
+        class="btn btn-primary guided-continue"
+        id="guided-machine-continue"
+        disabled
+      >
+        Continuar
+      </button>
+
+    </section>
+
+
+    <!-- ===================================================
+         2 · SEGUNDO DATO
+         =================================================== -->
+    <section
+      class="guided-step"
+      data-guided-show="second"
+      aria-labelledby="guided-second-title"
+      hidden
+    >
+
+      <h2
+        class="guided-step-title"
+        id="guided-second-title"
+      >
+        <span class="guided-step-number">2</span>
+        <span id="guided-second-title-text">
+          RPM de la placa del motor
+        </span>
+      </h2>
+
+
+      <!-- 1.2 Motor directo: rpm de placa -->
+      <div
+        class="guided-card"
+        id="guided-plate"
+        hidden
+      >
+
+        <div
+          class="guided-plate-sample"
+          aria-hidden="true"
+        >
+          <strong>Motor eléctrico</strong>
+          <span>POTENCIA <b>0.746 kW (1 HP)</b></span>
+          <span>FRECUENCIA <b>60 Hz</b></span>
+          <span>VELOCIDAD <b class="guided-plate-highlight">3 450 r/min</b></span>
+        </div>
+
+        <div
+          class="guided-plate-options"
+          role="group"
+          aria-label="RPM de la placa"
+        >
+          {% for rpm in plate_rpm_options %}
+          <button
+            type="button"
+            class="guided-choice"
+            data-plate-rpm="{{ rpm.value }}"
+            aria-pressed="false"
+          >
+            {{ rpm.label }}
+          </button>
+          {% endfor %}
+        </div>
+
+        <button
+          type="button"
+          class="guided-choice guided-choice-wide"
+          data-plate-rpm="none"
+          aria-pressed="false"
+        >
+          No la encuentro
+        </button>
+
+        <p class="guided-help">
+          En la placa aparece como RPM o r/min.
+        </p>
+
+      </div>
+
+
+      <!-- 1.4 Con bandas: velocidad de la máquina -->
+      <div
+        class="guided-speed"
+        id="guided-speed"
+        role="radiogroup"
+        aria-labelledby="guided-second-title"
+        hidden
+      >
+
+        <label class="guided-option guided-option-compact">
+          <input type="radio" name="guided-speed" value="slow" class="guided-radio">
+          <span class="guided-radio-dot" aria-hidden="true"></span>
+          <span class="guided-option-body">
+            <strong class="guided-option-title">Lenta: menos de 1,600 rpm</strong>
+            <span class="guided-option-subtitle">
+              Compresores de pistón. Con motor de 1,750 rpm: la polea de la
+              máquina es claramente más grande que la del motor.
+            </span>
+          </span>
+        </label>
+
+        <label class="guided-option guided-option-compact">
+          <input type="radio" name="guided-speed" value="fast" class="guided-radio">
+          <span class="guided-radio-dot" aria-hidden="true"></span>
+          <span class="guided-option-body">
+            <strong class="guided-option-title">Rápida: más de 1,600 rpm</strong>
+            <span class="guided-option-subtitle">
+              La polea de la máquina es igual o más chica que la del motor.
+              Te pedimos sus rpm.
+            </span>
+          </span>
+        </label>
+
+        <label class="guided-option guided-option-compact">
+          <input type="radio" name="guided-speed" value="unknown" class="guided-radio">
+          <span class="guided-radio-dot" aria-hidden="true"></span>
+          <span class="guided-option-body">
+            <strong class="guided-option-title">No sé</strong>
+            <span class="guided-option-subtitle">
+              Medimos y te mostramos la lectura, sin comprobar.
+            </span>
+          </span>
+        </label>
+
+      </div>
+
+
+      <!-- 1.3 rpm de trabajo (también «Con bandas · Rápida») -->
+      <div
+        class="guided-card"
+        id="guided-rpm"
+        hidden
+      >
+
+        <label
+          class="guided-rpm-label"
+          for="guided-rpm-input"
+          id="guided-rpm-label"
+        >
+          RPM de trabajo
+        </label>
+
+        <div class="guided-rpm-row">
+
+          <input
+            type="number"
+            id="guided-rpm-input"
+            class="guided-rpm-input"
+            inputmode="numeric"
+            min="60"
+            max="30000"
+            step="1"
+            placeholder="2500"
+          >
+
+          <span class="guided-rpm-unit">rpm</span>
+
+          <button
+            type="button"
+            class="guided-choice"
+            id="guided-rpm-unknown"
+            aria-pressed="false"
+          >
+            No sé
+          </button>
+
+        </div>
+
+        <p
+          class="guided-help"
+          id="guided-rpm-help"
+        >
+          En un CNC es el valor S del programa. En un torno o taladro,
+          la posición de la palanca o de la banda.
+        </p>
+
+        <p
+          class="guided-error"
+          id="guided-rpm-error"
+          hidden
+        >
+          Escribe las rpm entre 60 y 30,000.
+        </p>
+
+      </div>
+
+    </section>
+
+
+    <!-- ===================================================
+         ASÍ LA VAMOS A MEDIR
+         =================================================== -->
+    <div
+      class="guided-card guided-plan"
+      data-guided-show="second ready"
+      hidden
+    >
+
+      <span class="guided-kicker">
+        Así la vamos a medir
       </span>
 
-      <span>
-        Teléfono apoyado firmemente sobre el chasis,
-        no en la mano
-      </span>
+      <ol class="guided-plan-list">
+        <li id="guided-plan-1">
+          Acelerómetro · 10 s · nivel de vibración
+        </li>
+        <li id="guided-plan-2">
+          Micrófono · 10 s en silencio · comprueba las rpm
+        </li>
+      </ol>
 
     </div>
 
 
-    <div class="measurement-preparation-item">
+    <button
+      type="button"
+      class="btn btn-primary guided-continue"
+      id="guided-second-continue"
+      data-guided-show="second"
+      hidden
+      disabled
+    >
+      Continuar
+    </button>
 
-      <span
-        class="measurement-preparation-icon"
-        aria-hidden="true"
+
+    <!-- ===================================================
+         1.5 · LISTO PARA MEDIR
+         =================================================== -->
+    <section
+      class="measurement-preparation"
+      aria-label="Indicaciones antes de medir"
+      data-guided-show="ready"
+      hidden
+    >
+
+      <div class="measurement-preparation-item">
+        <span>
+          Teléfono apoyado firmemente sobre el chasis,
+          no en la mano
+        </span>
+      </div>
+
+      <div class="measurement-preparation-item">
+        <span>
+          Sobre estructura rígida, no sobre tapas
+          o lámina delgada
+        </span>
+      </div>
+
+      <div class="measurement-preparation-item">
+        <span>
+          Sin funda gruesa · máquina encendida
+          y trabajando
+        </span>
+      </div>
+
+      <div class="measurement-preparation-item">
+        <span>
+          Sin música ni bocinas cerca
+        </span>
+      </div>
+
+      <div
+        class="measurement-preparation-item"
+        id="guided-impact-tip"
+        hidden
       >
-        ✓
-      </span>
+        <span>
+          Mide mientras la máquina está golpeando
+        </span>
+      </div>
 
-      <span>
-        Sobre estructura rígida, no sobre tapas
-        o lámina delgada
-      </span>
+    </section>
 
-    </div>
+  </div>
 
-
-    <div class="measurement-preparation-item">
-
-      <span
-        class="measurement-preparation-icon"
-        aria-hidden="true"
-      >
-        ✓
-      </span>
-
-      <span>
-        Sin funda gruesa · máquina encendida
-        y trabajando
-      </span>
-
-    </div>
-
-  </section>
-
-
-
-
-
-  <!-- =====================================================
-       MEDICIÓN AVANZADA
-  
-       ===================================================== -->
-  <!-- =====================================================
-     MEDICIÓN PRINCIPAL
-     Usa el indicador Hz original que ya funciona
-     ===================================================== -->
 
 <section
   class="measurement-simple-card"
   id="measurement-simple-card"
+  data-guided-show="ready"
+  hidden
 >
 
   <div class="measurement-simple-header">
@@ -259,7 +587,9 @@
 
 </section>
 
-<!-- SMAV_RESULTADOS_MEDICION_V1 -->
+<!-- =====================================================
+     RESULTADO (una sola tarjeta con su etiqueta)
+     ===================================================== -->
 <section
   class="measurement-result"
   id="measurement-result"
@@ -285,10 +615,7 @@
   </div>
 
 
-  <!-- ======================================================
-       VIBRACIÓN MEDIDA (se muestra en todos los resultados)
-       ====================================================== -->
-
+  <!-- Nivel de vibración: siempre lo mide el acelerómetro -->
   <div
     class="measurement-result-vibration"
     id="measurement-result-vibration"
@@ -296,7 +623,7 @@
   >
 
     <span class="measurement-result-source">
-      Acelerómetro
+      Nivel de vibración
     </span>
 
     <span
@@ -316,242 +643,101 @@
         <strong id="measurement-result-peak">—</strong>
       </div>
 
-    </div>
-
-    <p
-      class="measurement-result-impacts"
-      id="measurement-result-impacts"
-      hidden
-    ></p>
-
-    <p
-      class="measurement-result-impacts"
-      id="measurement-result-limit"
-      hidden
-    ></p>
-
-  </div>
-
-
-  <!-- ======================================================
-       RESULTADO 1
-       ====================================================== -->
-
-  <div
-    class="measurement-result-state"
-    id="measurement-result-state-1"
-    hidden
-  >
-
-    <div
-      class="measurement-result-alert
-             measurement-result-alert-danger"
-    >
-
       <div
-        class="measurement-result-alert-title"
-        id="measurement-result-title-1"
+        id="measurement-result-hits-wrap"
+        hidden
       >
-        No se obtuvo una lectura clara.
+        <small>Golpes en la medición</small>
+        <strong id="measurement-result-hits">—</strong>
       </div>
 
-      <p id="measurement-result-text-1">
-        Intenta de nuevo apoyando mejor el teléfono.
-        Si sigue igual, continúa con la selección de tu
-        soporte con el peso de tu máquina o equipo.
-      </p>
-
     </div>
-
-  </div>
-
-
-  <!-- ======================================================
-       RESULTADO 2
-       ====================================================== -->
-
-  <div
-    class="measurement-result-state"
-    id="measurement-result-state-2"
-    hidden
-  >
-
-    <div
-      class="measurement-result-alert
-             measurement-result-alert-warning"
-    >
-
-      <div class="measurement-result-alert-title">
-        ⚠ Frecuencia cerca del límite del celular
-      </div>
-
-      <p id="measurement-result-text-2">
-        Tómala con reserva y, si puedes, repite la medición.
-      </p>
-
-    </div>
-
-
-    <div
-      class="measurement-result-frequency"
-      id="measurement-result-frequency-2"
-    ></div>
-
-  </div>
-
-
-  <!-- ======================================================
-       RESULTADO 3
-       FRECUENCIA CLARA
-       ====================================================== -->
-
-  <div
-    class="measurement-result-state"
-    id="measurement-result-state-3"
-    hidden
-  >
-
-    <div
-      class="measurement-result-quality"
-      id="measurement-result-quality-3"
-    >
-      ✓ Señal estable y clara
-    </div>
-
-
-    <div
-      class="measurement-result-frequency"
-      id="measurement-result-frequency-3"
-    ></div>
-
 
     <p
-      class="measurement-result-note"
-      id="measurement-result-note-3"
+      class="measurement-result-impacts guided-level-note"
+      id="guided-level-note"
       hidden
     ></p>
 
-
-    <p class="measurement-result-message">
-
-      Genera tu PDF para guardar esta medición y obtener
-      tu folio.
-
-      Escríbenos y con ese dato te recomendamos justo
-      lo que tu equipo necesita — sin comprar de más
-      ni de menos.
-
-    </p>
-
-
-    <p
-      class="measurement-result-low-frequency"
-      id="measurement-result-low-frequency"
-      hidden
-    >
-
-      Tu equipo vibra en frecuencia baja.
-      Guarda tu folio y escríbenos: con este dato
-      nuestro equipo revisa tu caso contigo.
-
-    </p>
-
   </div>
 
 
-  <!-- ======================================================
-       RESULTADO 4
-       FRECUENCIA CONFIRMADA (POR SONIDO O PLACA)
-       ====================================================== -->
-
-  <div
-    class="measurement-result-state"
-    id="measurement-result-state-4"
-    hidden
-  >
-
-    <div
-      class="measurement-result-quality"
-      id="measurement-result-quality-4"
-    >
-      ✓ Frecuencia confirmada
-    </div>
-
-
-    <div
-      class="measurement-result-frequency"
-      id="measurement-result-frequency-4"
-    ></div>
-
-
-    <p
-      class="measurement-result-note"
-      id="measurement-result-note-4"
-      hidden
-    ></p>
-
-
-    <p class="measurement-result-message">
-
-      Genera tu PDF para guardar esta medición
-      y obtener tu folio.
-      Después puedes elegir tu antivibratorio
-      por peso y número de apoyos.
-
-    </p>
-
-  </div>
-
-
-  <!-- ======================================================
-       MICRÓFONO (resultado aparte; no cambia el del acelerómetro)
-       ====================================================== -->
-
-  <div
-    class="measurement-result-mic"
-    id="measurement-result-mic"
-    hidden
-  >
+  <!-- Frecuencia de tu máquina -->
+  <div class="guided-frequency">
 
     <span class="measurement-result-source">
-      Micrófono
+      Frecuencia de tu máquina
     </span>
 
     <div
-      class="measurement-result-frequency"
-      id="measurement-result-mic-frequency"
+      class="guided-frequency-value"
+      id="guided-frequency-value"
     ></div>
 
     <p
-      class="measurement-result-note"
-      id="measurement-result-mic-note"
+      class="guided-frequency-caption"
+      id="guided-frequency-caption"
+      hidden
     ></p>
 
   </div>
 
 
-  <!-- ======================================================
-       LEYENDAS DEL PDF
-       ====================================================== -->
-
-  <!-- Micrófono a pedido: para máquinas rápidas que no disparan la alerta -->
+  <!-- Etiqueta: Confirmada · Medida con el acelerómetro ·
+       Medición de golpes · Por confirmar -->
   <div
-    class="measurement-result-mic-manual"
-    id="measurement-result-mic-manual"
+    class="guided-badge"
+    id="guided-badge"
+    hidden
+  ></div>
+
+
+  <!-- Cómo la comprobamos / Qué leyó el celular -->
+  <div
+    class="guided-lines-box"
+    id="guided-lines-box"
     hidden
   >
+
+    <span
+      class="guided-kicker"
+      id="guided-lines-title"
+    >
+      Cómo la comprobamos
+    </span>
+
+    <ul
+      class="guided-lines"
+      id="guided-lines"
+    ></ul>
+
+  </div>
+
+
+  <p
+    class="measurement-result-low-frequency"
+    id="guided-advice"
+    hidden
+  ></p>
+
+
+  <div class="guided-result-actions">
+
+    <button
+      type="button"
+      class="btn btn-primary"
+      id="guided-primary"
+    >
+      PDF y folio
+    </button>
 
     <button
       type="button"
       class="btn btn-ghost"
-      id="btn-mic-manual"
+      id="guided-secondary"
     >
-      Medir RPM con micrófono
+      Medir de nuevo
     </button>
-
-    <p>
-      Usar si la máquina gira muy rápido (más de 1,620 rpm).
-    </p>
 
   </div>
 
@@ -559,28 +745,25 @@
   <div class="measurement-result-legend">
 
     <p>
-      Medido con el sensor de tu teléfono:
-      valor orientativo, puede variar según el modelo
-      de teléfono y la forma de apoyo.
+      Medición orientativa con el sensor de tu teléfono;
+      puede variar según el modelo y la forma de apoyo.
+      No constituye garantía. Valida tu caso con nuestro
+      equipo antes de comprar.
     </p>
 
-
     <p>
-      La medición es orientativa, con los datos que capturó
-      el sensor de tu teléfono; no constituye garantía.
       La instalación, uso y aplicación del producto son
       responsabilidad del cliente.
-      Valida tu caso con nuestro equipo antes de comprar.
     </p>
 
   </div>
 
 </section>
 
-  <!-- ======================================================
-       ALERTAS: SE REBASÓ EL ACELERÓMETRO -> MICRÓFONO
-       ====================================================== -->
 
+  <!-- ======================================================
+       2.1 / 2.2 · VENTANA DEL MICRÓFONO
+       ====================================================== -->
   <div
     class="measurement-mic-modal"
     id="measurement-mic-modal"
@@ -592,40 +775,33 @@
 
     <div class="measurement-mic-modal-card">
 
-      <div
-        class="measurement-result-alert
-               measurement-result-alert-danger"
-        id="measurement-limit-alert"
-      >
+      <div class="guided-alert guided-alert-info">
 
-        <div
-          class="measurement-result-alert-title"
-          id="measurement-limit-title"
-        >
-          ⚠ Se sobrepasó el límite del acelerómetro
+        <svg class="guided-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><circle cx="12" cy="8" r=".6"/></svg>
+
+        <div>
+          <strong id="measurement-limit-title">
+            Tu máquina gira más rápido de lo que alcanza el acelerómetro
+          </strong>
+          <p id="measurement-limit-text"></p>
         </div>
-
-        <p id="measurement-limit-text">
-          La máquina gira más rápido de lo que el acelerómetro
-          puede medir (27 Hz · 1,620 rpm).
-        </p>
 
       </div>
 
 
-      <div
-        class="measurement-result-alert
-               measurement-result-alert-warning"
-      >
+      <div class="guided-alert guided-alert-warning">
 
-        <div class="measurement-result-alert-title">
-          Se usará el micrófono del teléfono
+        <svg class="guided-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><line x1="12" y1="17.5" x2="12" y2="21"/></svg>
+
+        <div>
+          <strong>
+            Vamos a comprobar las rpm con el micrófono
+          </strong>
+          <p>
+            Guarden silencio 10 segundos: sin música ni voces.
+            Deja el teléfono apoyado sobre la máquina.
+          </p>
         </div>
-
-        <p>
-          Guarden silencio para una mejor medición. Deja el
-          teléfono apoyado sobre la máquina durante 10 segundos.
-        </p>
 
       </div>
 
@@ -645,7 +821,7 @@
           class="btn btn-ghost"
           id="btn-mic-skip"
         >
-          Ver resultado sin micrófono
+          Ver resultado sin comprobar
         </button>
 
       </div>
@@ -653,6 +829,72 @@
     </div>
 
   </div>
+
+
+  <!-- ======================================================
+       2.3 · PREGUNTA DE BANDAS
+       ====================================================== -->
+  <div
+    class="measurement-mic-modal"
+    id="measurement-belts-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="guided-belts-title"
+    hidden
+  >
+
+    <div class="measurement-mic-modal-card">
+
+      <span class="guided-kicker">
+        Una pregunta antes del resultado
+      </span>
+
+      <h2
+        class="guided-modal-title"
+        id="guided-belts-title"
+      >
+        Encontramos una vibración fuerte más lenta que tu motor
+      </h2>
+
+      <div class="guided-reading">
+        <span class="guided-kicker">Lectura del acelerómetro</span>
+        <strong id="guided-belts-reading">—</strong>
+        <small id="guided-belts-motor"></small>
+      </div>
+
+      <h3 class="guided-modal-question">
+        ¿Tu máquina tiene bandas, poleas o pistones?
+      </h3>
+
+      <p class="guided-help">
+        En compresores y equipos con banda, la vibración la genera
+        la parte lenta.
+      </p>
+
+      <div class="measurement-mic-modal-actions">
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          id="btn-belts-yes"
+        >
+          Sí tiene
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-ghost"
+          id="btn-belts-no"
+        >
+          No, es directa
+        </button>
+
+      </div>
+
+    </div>
+
+  </div>
+
 
 
   <details
@@ -1134,7 +1376,7 @@
   display: grid;
   gap: 10px;
 
-  max-width: 720px;
+  width: 100%;
 
   margin:
     0
@@ -1144,21 +1386,14 @@
 
 
 .measurement-preparation-item {
-  display: grid;
-
-  grid-template-columns:
-    28px
-    minmax(0, 1fr);
-
+  display: flex;
   align-items: center;
-
-  gap: 11px;
 
   min-height: 58px;
 
   padding:
     12px
-    15px;
+    18px;
 
   color: #28658d;
 
@@ -1169,35 +1404,12 @@
   background: #ffffff;
 
   border: 1px solid #d6e4ec;
+  border-left: 4px solid #57abd1;
   border-radius: 13px;
 
   box-shadow:
     0 5px 14px
     rgba(3, 49, 91, 0.05);
-}
-
-
-.measurement-preparation-icon {
-  display: inline-flex;
-
-  align-items: center;
-  justify-content: center;
-
-  width: 24px;
-  height: 24px;
-
-  color: #208dc1;
-
-  font-size: 16.5px;
-  font-weight: 900;
-
-  border:
-    1.5px solid
-    #57abd1;
-
-  border-radius: 5px;
-
-  background: #f6fcff;
 }
 
 
@@ -1234,29 +1446,15 @@
 
 
   .measurement-preparation-item {
-    grid-template-columns:
-      25px
-      minmax(0, 1fr);
-
-    gap: 9px;
-
-    min-height: 54px;
+    min-height: 52px;
 
     padding:
       11px
-      12px;
+      14px;
 
-    font-size: 13.5px;
+    font-size: 15px;
 
     border-radius: 12px;
-  }
-
-
-  .measurement-preparation-icon {
-    width: 22px;
-    height: 22px;
-
-    font-size: 13.5px;
   }
 
 }
@@ -1280,7 +1478,7 @@
   .measurement-unit-switch {
     display: grid;
     grid-template-columns:
-      repeat(2, minmax(0, 1fr));
+      minmax(0, 1fr);
     gap: 5px;
     padding: 4px;
     background: #eef4f8;
@@ -1695,6 +1893,624 @@
   .measurement-result-actions .btn {
     width: 100%;
     min-width: 0;
+  }
+
+}
+
+
+/* =======================================================
+   MEDICIÓN GUIADA
+   ======================================================= */
+
+[data-guided-show][hidden],
+.guided [hidden],
+.measurement-result [hidden] {
+  display: none !important;
+}
+
+.guided {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.guided-kicker {
+  display: block;
+  color: #1c86bd;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.guided-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid #d6e4ec;
+  border-radius: 13px;
+  color: #17457d;
+  font-size: 16px;
+}
+
+.guided-summary strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+}
+
+.guided-summary-icon {
+  color: #1c86bd;
+  font-weight: 900;
+}
+
+.guided-link {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: #0a568f;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.guided-step {
+  display: grid;
+  gap: 12px;
+}
+
+.guided-step-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 0;
+  color: #17457d;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+.guided-step-number {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #17457d;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.guided-options,
+.guided-speed {
+  display: grid;
+  gap: 10px;
+}
+
+.guided-option {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 16px;
+  background: #ffffff;
+  border: 1px solid #d6e4ec;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.guided-option:has(.guided-radio:checked) {
+  border-color: #4ab8f1;
+  background: #eaf6fd;
+}
+
+.guided-option:has(.guided-radio:focus-visible) {
+  outline: 3px solid rgba(24, 166, 217, 0.45);
+  outline-offset: 2px;
+}
+
+.guided-option.is-selected {
+  border-color: #4ab8f1;
+  background: #eaf6fd;
+}
+
+.guided-radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.guided-option-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  color: #17457d;
+}
+
+.guided-option-icon svg,
+.guided-alert-icon {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.guided-option-body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.guided-option-title {
+  color: #17457d;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.guided-option-subtitle {
+  color: #64798b;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.guided-option-examples {
+  color: #17457d;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.guided-more {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 1px 12px;
+  border: 1px solid #b9d3e3;
+  border-radius: 999px;
+  background: #f3f8fb;
+  color: #17457d;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 900;
+  line-height: 1.6;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.guided-radio-dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border: 2px solid #9fb5c6;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.guided-option:has(.guided-radio:checked) .guided-radio-dot {
+  border-color: #1c86bd;
+  box-shadow: inset 0 0 0 4px #ffffff;
+  background: #1c86bd;
+}
+
+.guided-option-compact .guided-option-title {
+  font-size: 16.5px;
+}
+
+.guided-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #d6e4ec;
+  border-radius: 14px;
+}
+
+.guided-plate-sample {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid #b9cad6;
+  border-radius: 10px;
+  background: #f3f6f9;
+  color: #64798b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.guided-plate-sample strong {
+  color: #17457d;
+  font-size: 13.5px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.guided-plate-sample span {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.guided-plate-sample b {
+  color: #3d5368;
+}
+
+.guided-plate-highlight {
+  padding: 0 6px;
+  border: 1.5px solid #1c86bd;
+  border-radius: 5px;
+  color: #17457d !important;
+}
+
+.guided-plate-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.guided-choice {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid #c7d7e3;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #17457d;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.guided-choice[aria-pressed="true"] {
+  border-color: #17457d;
+  background: #17457d;
+  color: #ffffff;
+}
+
+.guided-choice-wide {
+  width: 100%;
+  font-size: 16px;
+}
+
+.guided-help {
+  margin: 0;
+  color: #64798b;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.guided-error {
+  margin: 0;
+  color: #b3261e;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.guided-rpm-label {
+  color: #17457d;
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.guided-rpm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guided-rpm-input {
+  width: 100%;
+  max-width: 180px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 1px solid #c7d7e3;
+  border-radius: 12px;
+  color: #17457d;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.guided-rpm-input:focus {
+  outline: 3px solid rgba(24, 166, 217, 0.35);
+  border-color: #4ab8f1;
+}
+
+.guided-rpm-unit {
+  flex: 1;
+  color: #64798b;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.guided-plan-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: guided-plan;
+}
+
+.guided-plan-list li {
+  display: flex;
+  gap: 10px;
+  color: #17457d;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  counter-increment: guided-plan;
+}
+
+.guided-plan-list li::before {
+  content: counter(guided-plan);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: #17457d;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.guided-continue {
+  width: 100%;
+}
+
+/* ---- Resultado ---- */
+
+.measurement-result-impacts.guided-level-note {
+  color: #64798b;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.guided-frequency {
+  margin-top: 4px;
+  text-align: center;
+}
+
+.guided-frequency-value {
+  color: #17457d;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.guided-frequency-value.is-text {
+  font-size: 22px;
+}
+
+.guided-frequency-caption {
+  margin: 4px 0 0;
+  color: #526b82;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.guided-badge {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #b8dfc7;
+  border-radius: 999px;
+  background: #f1fbf4;
+  color: #277445;
+  font-size: 16.5px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.guided-badge[data-status="impact"] {
+  border-color: #b9dcef;
+  background: #eaf6fd;
+  color: #0a568f;
+}
+
+.guided-badge[data-status="pending"] {
+  border-color: #f1d29b;
+  background: #fff8eb;
+  color: #855c1a;
+}
+
+.guided-lines-box {
+  margin-top: 14px;
+  padding: 15px 16px;
+  border: 1px solid #d9e5ee;
+  border-radius: 15px;
+  background: #f7fafc;
+}
+
+.guided-lines {
+  display: grid;
+  gap: 9px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guided-lines li {
+  display: flex;
+  gap: 9px;
+  color: #17457d;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.guided-lines li::before {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+  color: #1c86bd;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  content: "i";
+}
+
+.guided-lines li.is-ok::before {
+  color: #277445;
+  content: "✓";
+}
+
+.guided-lines li.is-fail::before {
+  color: #a8681a;
+  content: "✕";
+}
+
+.guided-lines strong {
+  font-weight: 900;
+}
+
+.guided-result-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.guided-result-actions .btn {
+  width: 100%;
+}
+
+/* ---- Ventanas ---- */
+
+.guided-alert {
+  display: flex;
+  gap: 10px;
+  padding: 14px 15px;
+  border-radius: 14px;
+  border: 1px solid #b9dcef;
+  background: #eaf6fd;
+  color: #0a4a78;
+}
+
+.guided-alert strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+.guided-alert p {
+  margin: 6px 0 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.guided-alert-warning {
+  border-color: #f1d29b;
+  background: #fff8eb;
+  color: #855c1a;
+}
+
+.guided-alert-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+}
+
+.guided-modal-title {
+  margin: 0;
+  color: #17457d;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.3;
+}
+
+.guided-modal-question {
+  margin: 4px 0 0;
+  color: #17457d;
+  font-size: 17.5px;
+  font-weight: 900;
+}
+
+.guided-reading {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid #d9e5ee;
+  border-radius: 14px;
+  background: #f7fafc;
+  text-align: center;
+}
+
+.guided-reading strong {
+  color: #17457d;
+  font-size: 27px;
+  font-weight: 900;
+}
+
+.guided-reading small {
+  color: #64798b;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 340px) {
+
+  .guided-plate-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+}
+
+@media (max-width: 560px) {
+
+  .guided-step-title {
+    font-size: 17.5px;
+  }
+
+  .guided-option {
+    gap: 12px;
+    padding: 13px 14px;
+  }
+
+  .guided-option-title {
+    font-size: 16px;
+  }
+
+  .guided-option-subtitle,
+  .guided-option-examples {
+    font-size: 14px;
+  }
+
+  .guided-choice {
+    padding: 8px 4px;
+    font-size: 16px;
+  }
+
+  .guided-frequency-value {
+    font-size: 28px;
+  }
+
+  .guided-summary {
+    font-size: 15px;
   }
 
 }

@@ -20,6 +20,11 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .description_text import (
+    description_to_text,
+    same_description,
+    text_to_description,
+)
 from .models import (
     SUBCATEGORIES_BY_CATEGORY,
     AntivibrationTechnicalData,
@@ -45,7 +50,7 @@ PRODUCT_COLUMNS = [
     ("Clave", "name"),
     ("Categoría", "category"),
     ("Subcategoría", "subcategory"),
-    ("Descripción (HTML)", "description"),
+    ("Descripción", "description"),
     ("Precio", "price_label"),
     ("Etiqueta", "badge"),
     ("Activo", "is_active"),
@@ -203,7 +208,7 @@ def _write_products(sheet, items) -> None:
             item.name,
             category_labels.get(item.category, item.category),
             subcategory_labels.get(item.subcategory or "", item.subcategory or ""),
-            item.description,
+            description_to_text(item.description),
             item.price_label,
             item.badge,
             "Sí" if item.is_active else "No",
@@ -250,6 +255,7 @@ def _write_instructions(sheet) -> None:
         ["6. Los datos técnicos solo se guardan si llenas al menos una columna de su grupo (Antivibratorio · o Nivelador ·). Una celda vacía no borra el dato."],
         ["7. Si algún renglón tiene error no se guarda nada, y el panel te dice qué renglón corregir."],
         ["8. No cambies los nombres de las columnas ni el nombre de la hoja \"Productos\"."],
+        ["9. La Descripción se escribe como texto normal (Alt+Enter para un renglón nuevo): \"Etiqueta: valor\" en cada renglón forma la tabla de datos; un renglón que empieza con \"- \" es un punto de lista; una dirección https://... se muestra como enlace \"Ver información\"; lo demás es un párrafo."],
         [""],
         ["Categorías válidas", "Subcategorías válidas"],
     ]
@@ -264,8 +270,8 @@ def _write_instructions(sheet) -> None:
         sheet.append(line)
 
     sheet["A1"].font = Font(bold=True, size=14)
-    sheet["A12"].font = Font(bold=True)
-    sheet["B12"].font = Font(bold=True)
+    sheet["A13"].font = Font(bold=True)
+    sheet["B13"].font = Font(bold=True)
     sheet.column_dimensions["A"].width = 40
     sheet.column_dimensions["B"].width = 90
 
@@ -523,9 +529,17 @@ def import_catalog_workbook(uploaded_file) -> ImportResult:
             "category": category,
             "subcategory": subcategory or None,
         }
-        for header, field_name in (("Descripción (HTML)", "description"), ("Precio", "price_label"), ("Etiqueta", "badge")):
+        for header, field_name in (("Descripción", "description"), ("Precio", "price_label"), ("Etiqueta", "badge")):
             if header in headers:
                 values[field_name] = _text(row.get(header))
+        # Excel anteriores usaban el encabezado "Descripción (HTML)"
+        if "description" not in values and "Descripción (HTML)" in headers:
+            values["description"] = _text(row.get("Descripción (HTML)"))
+        if "description" in values:
+            values["description"] = text_to_description(values["description"])
+            # Mismo contenido que ya está guardado: se conserva tal cual
+            if item is not None and same_description(values["description"], item.description):
+                values["description"] = item.description
         if values.get("price_label") == "":
             values["price_label"] = "Cotizar"
         if len(values.get("price_label", "")) > 40 or len(values.get("badge", "")) > 40:
