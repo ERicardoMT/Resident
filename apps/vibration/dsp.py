@@ -270,8 +270,10 @@ def process_vibration_samples(
     # amplitud de arriba salen solo del acelerómetro.
     acoustic_hz: float | None = None
     acoustic_harmonics = 0
+    acoustic_stable: bool | None = None
     if audio_pcm16 and audio_sample_rate:
         acoustic = analyze_audio(audio_pcm16, int(audio_sample_rate))
+        acoustic_stable = acoustic["acoustic_stable"]
         if acoustic["acoustic_hz"] is not None:
             acoustic_hz = round(acoustic["acoustic_hz"], 1)
             acoustic_harmonics = acoustic["acoustic_harmonics"]
@@ -424,6 +426,7 @@ def process_vibration_samples(
             else None
         ),
         "acoustic_harmonics": acoustic_harmonics,
+        "acoustic_stable": acoustic_stable,
         "acoustic_used": bool(audio_pcm16 and audio_sample_rate),
         "velocity_rms_mms": 0.0,
         "velocity_peak_mms": 0.0,

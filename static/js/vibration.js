@@ -1015,9 +1015,8 @@ var MAX_RPM = 30000;
 
 var guidedAnswers = {
   machine: null,
-  plate: null,        // 870 | 1150 | 1750 | 3450 | "none"
-  rpm: null,          // rpm escritas (velocidad variable o bandas rápida)
-  rpmUnknown: false,  // «No sé» en velocidad variable
+  rpm: null,          // rpm escritas (placa, rpm de trabajo o bandas rápida)
+  rpmUnknown: false,  // «No la encuentro» / «No sé»
   speed: null,        // bandas: slow | fast | unknown
   belts: null,        // respuesta a la pregunta de bandas (2.3)
 };
@@ -1043,13 +1042,13 @@ var guidedEls = {
   machineContinue: document.getElementById("guided-machine-continue"),
   secondContinue: document.getElementById("guided-second-continue"),
   secondTitle: document.getElementById("guided-second-title-text"),
-  plate: document.getElementById("guided-plate"),
   speed: document.getElementById("guided-speed"),
   rpmBlock: document.getElementById("guided-rpm"),
   rpmInput: document.getElementById("guided-rpm-input"),
   rpmLabel: document.getElementById("guided-rpm-label"),
   rpmHelp: document.getElementById("guided-rpm-help"),
   rpmUnknown: document.getElementById("guided-rpm-unknown"),
+  rpmPresets: document.getElementById("guided-rpm-presets"),
   rpmError: document.getElementById("guided-rpm-error"),
   plan1: document.getElementById("guided-plan-1"),
   plan2: document.getElementById("guided-plan-2"),
@@ -1108,11 +1107,7 @@ function declaredRpm() {
 
   var a = guidedAnswers;
 
-  if (a.machine === "direct") {
-    return typeof a.plate === "number" ? a.plate : null;
-  }
-
-  if (a.machine === "variable") {
+  if (a.machine === "direct" || a.machine === "variable") {
     return a.rpmUnknown ? null : a.rpm;
   }
 
@@ -1172,7 +1167,7 @@ function guidedSummaryText() {
     return "De golpe";
   }
 
-  return "No sé cómo se mueve";
+  return "Otra o no sé";
 }
 
 
@@ -1205,8 +1200,10 @@ function renderPlan() {
   } else if (
     a.machine === "unknown"
     || (a.machine === "belts" && a.speed === "unknown")
-    || (a.machine === "direct" && a.plate === "none")
-    || (a.machine === "variable" && a.rpmUnknown)
+    || (
+      (a.machine === "direct" || a.machine === "variable")
+      && a.rpmUnknown
+    )
   ) {
     second =
       "Sin micrófono: te mostramos la lectura, sin comprobar";
@@ -1232,11 +1229,7 @@ function secondStepComplete() {
 
   var a = guidedAnswers;
 
-  if (a.machine === "direct") {
-    return a.plate !== null;
-  }
-
-  if (a.machine === "variable") {
+  if (a.machine === "direct" || a.machine === "variable") {
     return a.rpmUnknown || isRpmValid(a.rpm);
   }
 
@@ -1264,16 +1257,13 @@ function renderSecondStep() {
     }[machine] || "";
   }
 
-  if (guidedEls.plate) {
-    guidedEls.plate.hidden = machine !== "direct";
-  }
-
   if (guidedEls.speed) {
     guidedEls.speed.hidden = machine !== "belts";
   }
 
   var showRpm =
-    machine === "variable"
+    machine === "direct"
+    || machine === "variable"
     || (machine === "belts" && a.speed === "fast");
 
   if (guidedEls.rpmBlock) {
@@ -1281,36 +1271,54 @@ function renderSecondStep() {
   }
 
   if (guidedEls.rpmLabel) {
-    guidedEls.rpmLabel.textContent =
-      machine === "belts" ? "RPM de la máquina" : "RPM de trabajo";
+    guidedEls.rpmLabel.textContent = {
+      direct: "RPM de la placa",
+      variable: "RPM de trabajo",
+      belts: "RPM de la máquina",
+    }[machine] || "RPM";
   }
 
   if (guidedEls.rpmHelp) {
-    guidedEls.rpmHelp.textContent =
-      machine === "belts"
-        ? "Las rpm de la máquina, no las del motor."
-        : "En un CNC es el valor S del programa. En un torno o "
-          + "taladro, la posición de la palanca o de la banda.";
+    guidedEls.rpmHelp.textContent = {
+      direct: "Búscalo en la placa del motor: aparece como RPM o r/min.",
+      variable:
+        "En un CNC es el valor S del programa. En un torno o "
+        + "taladro, la posición de la palanca o de la banda.",
+      belts: "Las rpm de la máquina, no las del motor.",
+    }[machine] || "";
+  }
+
+  if (guidedEls.rpmInput) {
+    guidedEls.rpmInput.placeholder =
+      machine === "direct" ? "1750" : "2500";
   }
 
   if (guidedEls.rpmUnknown) {
-    guidedEls.rpmUnknown.hidden = machine !== "variable";
+    guidedEls.rpmUnknown.hidden =
+      machine !== "direct" && machine !== "variable";
+    guidedEls.rpmUnknown.textContent =
+      machine === "direct" ? "No la encuentro" : "No sé";
     guidedEls.rpmUnknown.setAttribute(
       "aria-pressed",
       String(!!a.rpmUnknown)
     );
   }
 
-  document
-    .querySelectorAll("[data-plate-rpm]")
-    .forEach(function (button) {
-      var value = button.getAttribute("data-plate-rpm");
-      var selected =
-        value === "none"
-          ? a.plate === "none"
-          : Number(value) === a.plate;
-      button.setAttribute("aria-pressed", String(selected));
-    });
+  // 1.2: atajos de rpm de placa, solo en motor directo
+  if (guidedEls.rpmPresets) {
+    guidedEls.rpmPresets.hidden = machine !== "direct";
+    guidedEls.rpmPresets
+      .querySelectorAll("[data-plate-rpm]")
+      .forEach(function (button) {
+        button.setAttribute(
+          "aria-pressed",
+          String(
+            !a.rpmUnknown
+            && a.rpm === Number(button.getAttribute("data-plate-rpm"))
+          )
+        );
+      });
+  }
 
   document
     .querySelectorAll("input[name='guided-speed']")
@@ -1393,7 +1401,6 @@ function continueFromMachine() {
 
   // Otra opción: el segundo dato empieza de cero
   if (machine !== guidedConfirmedMachine) {
-    guidedAnswers.plate = null;
     guidedAnswers.rpm = null;
     guidedAnswers.rpmUnknown = false;
     guidedAnswers.speed = null;
@@ -1672,9 +1679,8 @@ function showGuidedResult(data) {
   setResultText(
     "guided-level-note",
     guided && guided.level_note
-      ? "El celular mide el nivel hasta "
-        + data.accel_limit_hz
-        + " Hz. En una máquina tan rápida el valor real puede ser mayor."
+      ? "El celular mide el nivel hasta unas 1,600 rpm. "
+        + "En una máquina tan rápida el valor real puede ser mayor."
       : ""
   );
 
@@ -1738,7 +1744,13 @@ function showGuidedResult(data) {
     guided ? guided.action_label : "PDF y folio"
   );
 
-  if (action === "pdf") {
+  if (guided && guided.secondary_action) {
+    setGuidedAction(
+      guidedEls.secondary,
+      guided.secondary_action,
+      guided.secondary_label
+    );
+  } else if (action === "pdf") {
     setGuidedAction(guidedEls.secondary, "remeasure", "Medir de nuevo");
   } else {
     setGuidedAction(guidedEls.secondary, "pdf", "PDF y folio");
@@ -1861,12 +1873,21 @@ function initGuided() {
         event.preventDefault();
         event.stopPropagation();
 
+        var examples = button.closest(".guided-option-examples");
         var more =
-          button.parentNode.querySelector(".guided-option-more-text");
+          examples && examples.querySelector(".guided-option-more-text");
         var open = button.getAttribute("aria-expanded") !== "true";
 
         if (more) {
           more.hidden = !open;
+        }
+
+        // El botón va pegado a la última palabra que se ve
+        var tail = examples && examples.querySelector(
+          "[data-more-tail='" + (open ? "open" : "closed") + "']"
+        );
+        if (tail) {
+          tail.appendChild(button);
         }
 
         button.setAttribute("aria-expanded", String(open));
@@ -1878,18 +1899,7 @@ function initGuided() {
     guidedEls.machineContinue.addEventListener("click", continueFromMachine);
   }
 
-  // 1.2: rpm de placa
-  document
-    .querySelectorAll("[data-plate-rpm]")
-    .forEach(function (button) {
-      button.addEventListener("click", function () {
-        var value = button.getAttribute("data-plate-rpm");
-        guidedAnswers.plate = value === "none" ? "none" : Number(value);
-        renderSecondStep();
-      });
-    });
-
-  // 1.3: rpm de trabajo
+  // 1.2 / 1.3: rpm escritas a mano
   if (guidedEls.rpmInput) {
     guidedEls.rpmInput.addEventListener("input", function () {
       var value = parseFloat(guidedEls.rpmInput.value);
@@ -1899,6 +1909,23 @@ function initGuided() {
       }
       renderSecondStep();
     });
+  }
+
+  // 1.2: atajos de rpm de placa (llenan el campo)
+  if (guidedEls.rpmPresets) {
+    guidedEls.rpmPresets
+      .querySelectorAll("[data-plate-rpm]")
+      .forEach(function (button) {
+        button.addEventListener("click", function () {
+          var value = Number(button.getAttribute("data-plate-rpm"));
+          guidedAnswers.rpm = value;
+          guidedAnswers.rpmUnknown = false;
+          if (guidedEls.rpmInput) {
+            guidedEls.rpmInput.value = value;
+          }
+          renderSecondStep();
+        });
+      });
   }
 
   if (guidedEls.rpmUnknown) {

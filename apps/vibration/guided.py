@@ -32,11 +32,30 @@ SLOWER_PEAK_RATIO = 0.95
 # Frecuencias bajas: el aviso para que el ingeniero revise el caso
 LOW_FREQUENCY_HZ = 25.0
 
+# Debajo de esto el pico del acelerómetro se confunde con el movimiento de la
+# mano o el vaivén de la máquina. En una máquina de más de 1,600 rpm no
+# confirma por reflejo ni abre la pregunta de bandas: pasa al micrófono.
+MIN_RELIABLE_PEAK_HZ = 4.0
+
+# Lo que el micrófono puede oír en lugar de la frecuencia de giro (visto en
+# planta): el doble, la mitad, la tercera o cuarta parte y dos tercios.
+# Cada entrada: (factor que se aplica a lo oído, cómo se escribe).
+# Límite conocido: con 1,750 rpm indicadas, un motor real de 3,450 rpm
+# (57.5 Hz) pasa como «58.4 ÷ 2» y se confirma en falso.
+MIC_MULTIPLES: tuple[tuple[float, str], ...] = (
+    (1.0, ""),
+    (0.5, "÷ 2"),
+    (2.0, "× 2"),
+    (1.0 / 3.0, "÷ 3"),
+    (0.25, "÷ 4"),
+    (2.0 / 3.0, "× 2 ÷ 3"),
+)
+
 MIN_RPM = 60
 MAX_RPM = 30000
 
+# Atajos de la pantalla 1.2: las rpm más comunes en placas de motor
 PLATE_RPM_OPTIONS = (870, 1150, 1750, 3450)
-
 
 # =====================================================
 # Opciones de la primera pregunta.
@@ -128,14 +147,27 @@ MIC_STATES = {"not_needed", "used", "skipped", "denied", "failed"}
 def machine_types_for_template() -> list[dict[str, Any]]:
     """Las opciones con los ejemplos ya separados en visibles y ocultos."""
 
-    return [
-        {
+    def split_last_word(text: str) -> tuple[str, str]:
+        # La última palabra va pegada al botón «···» para que no baje solo
+        head, _, last = text.rpartition(" ")
+        return (head + " " if head else ""), last
+
+    options = []
+    for item in MACHINE_TYPES:
+        visible = ", ".join(item["examples"][:VISIBLE_EXAMPLES])
+        hidden = ", ".join(item["examples"][VISIBLE_EXAMPLES:])
+        visible_head, visible_last = split_last_word(visible)
+        hidden_head, hidden_last = split_last_word(hidden)
+        options.append({
             **item,
-            "visible": ", ".join(item["examples"][:VISIBLE_EXAMPLES]),
-            "hidden": ", ".join(item["examples"][VISIBLE_EXAMPLES:]),
-        }
-        for item in MACHINE_TYPES
-    ]
+            "visible": visible,
+            "hidden": hidden,
+            "visible_head": visible_head,
+            "visible_last": visible_last,
+            "hidden_head": hidden_head,
+            "hidden_last": hidden_last,
+        })
+    return options
 
 
 # =====================================================
@@ -190,6 +222,11 @@ def normalize_answers(raw: Any) -> dict[str, Any] | None:
     if machine != "direct":
         belts = None
 
+    if machine == "belts" and speed == "fast" and rpm is None:
+        raise ValueError(
+            "Indica las rpm de la máquina o elige «No sé» en la velocidad."
+        )
+
     return {
         "machine": machine,
         "rpm": rpm,
@@ -241,7 +278,7 @@ def summary_text(answers: dict[str, Any]) -> str:
         return "Con bandas · velocidad sin dato"
     if machine == "impact":
         return "De golpe"
-    return "No sé cómo se mueve"
+    return "Otra o no sé"
 
 
 def answers_text(answers: dict[str, Any]) -> str:
@@ -267,7 +304,7 @@ def answers_text(answers: dict[str, Any]) -> str:
         if speed == "slow":
             parts.append("lenta, menos de 1,600 rpm")
         elif speed == "fast":
-            parts.append(f"rápida, {_rpm(rpm)} rpm")
+            parts.append(f"rápida, {_rpm(rpm)} rpm" if rpm else "rápida, rpm sin dato")
         else:
             parts.append("velocidad: no sabe")
 
@@ -315,7 +352,11 @@ def _accel_line(analysis: dict[str, Any], rpm: float) -> dict[str, str]:
             "Acelerómetro:",
             f"vibración muy baja ({_ms2(rms)} m/s²), no alcanza a leer la frecuencia.",
         )
-    if peak_hz and peak_hz < SLOWER_PEAK_RATIO * expected_hz:
+    if (
+        peak_hz
+        and peak_hz < SLOWER_PEAK_RATIO * expected_hz
+        and not _unreliable_peak(peak_hz, rpm)
+    ):
         return _line(
             "info",
             "Acelerómetro:",
@@ -339,6 +380,33 @@ def _accel_line(analysis: dict[str, Any], rpm: float) -> dict[str, str]:
     return _line("info", "Acelerómetro:", "no encontró una frecuencia clara.")
 
 
+def _unreliable_peak(peak_hz: float | None, rpm: float | None) -> bool:
+    """Pico de menos de 4 Hz en una máquina de más de 1,600 rpm."""
+
+    return bool(
+        peak_hz
+        and rpm
+        and rpm > ACCEL_RPM_LIMIT
+        and peak_hz < MIN_RELIABLE_PEAK_HZ
+    )
+
+
+def _mic_match(acoustic_hz: float | None, expected_hz: float) -> tuple[float, str] | None:
+    """Si lo que oyó el micrófono corresponde a las rpm indicadas.
+
+    Devuelve (frecuencia de giro, operación) o None. Primero se prueba lo oído
+    tal cual; después sus múltiplos.
+    """
+
+    if not acoustic_hz:
+        return None
+    for factor, label in MIC_MULTIPLES:
+        candidate = acoustic_hz * factor
+        if abs(candidate - expected_hz) <= MIC_MATCH_TOLERANCE * expected_hz:
+            return candidate, label
+    return None
+
+
 def _result(
     status: str,
     *,
@@ -348,8 +416,16 @@ def _result(
     lines_title: str = "Cómo la comprobamos",
     action: str = "pdf",
     action_label: str = "PDF y folio",
+    secondary_action: str = "",
+    secondary_label: str = "",
     advice: str = "",
 ) -> dict[str, Any]:
+    # Botón secundario por defecto: el que no es el principal
+    if not secondary_action:
+        if action == "pdf":
+            secondary_action, secondary_label = "remeasure", "Medir de nuevo"
+        else:
+            secondary_action, secondary_label = "pdf", "PDF y folio"
     return {
         "step": "result",
         "status": status,
@@ -362,6 +438,8 @@ def _result(
         "lines": lines,
         "action": action,
         "action_label": action_label,
+        "secondary_action": secondary_action,
+        "secondary_label": secondary_label,
         "advice": advice,
     }
 
@@ -392,6 +470,27 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
     # ---- De golpe: nivel, pico y golpes, sin frecuencia (3.4) ----
     if machine == "impact":
         hits = int(analysis.get("impact_count") or 0)
+        if hits == 0:
+            return _result(
+                "pending",
+                frequency_hz=None,
+                caption="No aplica: máquina de golpe",
+                lines_title="Qué leyó el celular",
+                lines=[
+                    _line(
+                        "fail",
+                        "",
+                        "No detectamos golpes durante la medición.",
+                    ),
+                    _line(
+                        "info",
+                        "",
+                        "Repite mientras la máquina está golpeando.",
+                    ),
+                ],
+                action="remeasure",
+                action_label="Medir de nuevo",
+            )
         return _result(
             "impact",
             frequency_hz=None,
@@ -487,6 +586,7 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
 
     # ---- Sin rpm: lectura sin comprobar, se pide el dato (4.3) ----
     if rpm is None:
+        secondary_action = secondary_label = ""
         if machine == "belts":
             reading = (
                 f"{_hz(peak_hz)} Hz. Vale si la máquina gira a menos de 1,600 rpm; "
@@ -507,14 +607,29 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
                 else "sin una frecuencia clara."
             )
             if machine == "unknown":
+                # Una máquina que no gira no tiene qué contestar: el PDF va
+                # primero y cambiar la respuesta queda como opción.
                 ask = (
-                    "Dinos cómo se mueve tu máquina y la comprobamos con esta "
-                    "misma medición."
+                    "Genera tu PDF: un ingeniero de INAHER revisa tu caso. Si "
+                    "sabes cómo se mueve, cambia tu respuesta y la comprobamos "
+                    "con esta misma medición."
                 )
-                action, action_label = "answer", "Decir cómo se mueve mi máquina"
+                action, action_label = "pdf", "PDF y folio"
+                secondary_action, secondary_label = "answer", "Cambiar respuesta"
             else:
                 ask = "Indica las rpm y la comprobamos con esta misma medición."
                 action, action_label = "rpm", "Indicar las rpm"
+
+        if low_vibration:
+            # Debajo de 0.30 m/s² el ruido da lecturas falsas: no se muestran
+            reading_line = _line(
+                "fail",
+                "La vibración es muy baja",
+                f"({_ms2(rms)} m/s²): el acelerómetro no alcanza a leer la "
+                "frecuencia.",
+            )
+        else:
+            reading_line = _line("info", "Lectura del acelerómetro:", reading)
 
         return _result(
             "pending",
@@ -522,17 +637,23 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
             caption="Todavía sin frecuencia",
             lines_title="Qué leyó el celular",
             lines=[
-                _line("info", "Lectura del acelerómetro:", reading),
+                reading_line,
                 _line("info", "", ask),
             ],
             action=action,
             action_label=action_label,
+            secondary_action=secondary_action,
+            secondary_label=secondary_label,
         )
 
     # ---- Con rpm indicadas ----
     expected_hz = rpm / 60.0
     declared = _declared_line(answers, rpm)
     status = analysis.get("frequency_status")
+    if status == "aliased_confirmed" and _unreliable_peak(
+        analysis.get("accel_matched_hz") or peak_hz, rpm
+    ):
+        status = None
 
     # El acelerómetro las reconoce (directo o por su reflejo): 3.2
     if status in ("confirmed", "aliased_confirmed") and not low_vibration:
@@ -569,23 +690,25 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
     # Ya se midió con el micrófono: 3.1, 4.1 o 4.2
     if mic == "used":
         acoustic_hz = analysis.get("acoustic_hz")
-        if acoustic_hz and abs(acoustic_hz - expected_hz) <= MIC_MATCH_TOLERANCE * expected_hz:
+        stable = analysis.get("acoustic_stable", True) is not False
+        match = _mic_match(acoustic_hz, expected_hz) if stable else None
+        if match:
+            hz, operation = match
             harmonics = int(analysis.get("acoustic_harmonics") or 0)
+            heard = f"{_hz(acoustic_hz)} Hz con {harmonics} armónicos"
+            if operation:
+                heard += f"; {_hz(acoustic_hz)} {operation} = {_hz(hz)} Hz"
             return _result(
                 "confirmed",
-                frequency_hz=acoustic_hz,
+                frequency_hz=hz,
                 lines=[
                     declared,
-                    _line(
-                        "ok",
-                        "Micrófono:",
-                        f"{_hz(acoustic_hz)} Hz con {harmonics} armónicos. Coincide.",
-                    ),
+                    _line("ok", "Micrófono:", f"{heard}. Coincide."),
                     _accel_line(analysis, rpm),
                 ],
-                advice=_low_frequency_advice(acoustic_hz),
+                advice=_low_frequency_advice(hz),
             )
-        if acoustic_hz:
+        if acoustic_hz and stable:
             reason = (
                 f"el micrófono oyó {_hz(acoustic_hz)} Hz, que no corresponde a "
                 "esas rpm."
@@ -611,6 +734,7 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
         not low_vibration
         and peak_hz
         and peak_hz < SLOWER_PEAK_RATIO * expected_hz
+        and not _unreliable_peak(peak_hz, rpm)
     )
 
     # 2.3: motor directo con una vibración fuerte más lenta que el motor.

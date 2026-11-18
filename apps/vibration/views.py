@@ -73,9 +73,10 @@ def measure(request):
             "machine_types": (
                 machine_types_for_template()
             ),
+            # Atajos de rpm de placa (1.2); el campo libre se queda
             "plate_rpm_options": [
-                {"value": rpm, "label": f"{rpm:,}"}
-                for rpm in PLATE_RPM_OPTIONS
+                {"value": value, "label": f"{value:,}"}
+                for value in PLATE_RPM_OPTIONS
             ],
         },
     )

@@ -32,6 +32,9 @@ MAINS_TOLERANCE_HZ = 0.5
 # Picos más de 40 dB abajo del mayor se ignoran (lóbulos de la ventana)
 PEAK_MIN_REL_MAGNITUDE = 0.01
 
+# Sonido estable: la fundamental de cada mitad del audio no difiere más de 4 %
+STABLE_TOLERANCE = 0.04
+
 # Límites del audio recibido
 MIN_AUDIO_S = 2.0
 MAX_AUDIO_S = 11.0
@@ -140,6 +143,24 @@ def find_fundamental(peaks_hz: list[float]) -> tuple[float | None, int]:
     return best_f0, best_count
 
 
+def is_stable(signal: np.ndarray, sample_rate: int) -> bool:
+    """False si el sonido cambió a media medición (música, voces u otra máquina).
+
+    Se busca la fundamental en cada mitad del audio. Si las dos mitades tienen
+    una y difieren más de 4 %, el sonido no fue el mismo toda la medición.
+    Si alguna mitad no tiene fundamental clara no hay con qué comparar y se
+    considera estable.
+    """
+    half = len(signal) // 2
+    if half < MIN_AUDIO_S * sample_rate / 2:
+        return True
+    first, _ = find_fundamental(find_acoustic_peaks(signal[:half], sample_rate))
+    second, _ = find_fundamental(find_acoustic_peaks(signal[half:], sample_rate))
+    if first is None or second is None:
+        return True
+    return abs(first - second) <= STABLE_TOLERANCE * max(first, second)
+
+
 def analyze_audio(audio_b64: str, sample_rate: int) -> dict:
     """Frecuencia de giro por sonido. acoustic_hz es None si no se identificó."""
     signal = decode_pcm16(audio_b64, sample_rate)
@@ -149,4 +170,5 @@ def analyze_audio(audio_b64: str, sample_rate: int) -> dict:
         "acoustic_hz": f0,
         "acoustic_harmonics": count if f0 is not None else 0,
         "acoustic_peaks_hz": [round(p, 2) for p in peaks],
+        "acoustic_stable": is_stable(signal, sample_rate),
     }
