@@ -1547,9 +1547,112 @@ function renderSecondStep() {
 }
 
 
-// Paso 1.5: listo para medir. Si ya hay una medición, se comprueba
-// con esa misma medición y las respuestas nuevas.
+// Borra la medición anterior: con respuestas nuevas se mide de nuevo
+// (acelerómetro y, si hace falta, micrófono) sin recargar la página.
+function resetMeasurementState() {
+
+  if (isMicPhaseRunning) {
+    stopMicPhase();
+  }
+
+  if (running) {
+    stop();
+  }
+
+  pendingAccelSamples = null;
+  pendingAccelData = null;
+  micStatus = "not_needed";
+  lastAcousticPayload = null;
+  latestAnalysis = null;
+  guidedAnswers.belts = null;
+
+  measurementSamples = [];
+  completedMeasurementSamples = [];
+  samples = [];
+  scopeBuffer = [];
+
+  currentMeasurementFolio = "";
+  updateMeasurementFolioDisplay();
+
+  setMicModalVisible(false);
+  setModalVisible("measurement-belts-modal", false);
+  hideMeasurementResult();
+
+  if (els.simpleKicker) {
+    els.simpleKicker.textContent = "LISTO PARA MEDIR";
+  }
+
+  if (els.simpleHelp) {
+    els.simpleHelp.textContent =
+      "Coloca el teléfono y pulsa Iniciar medición.";
+  }
+
+  if (els.simpleProgressBarFill) {
+    els.simpleProgressBarFill.style.width = "0%";
+  }
+
+  setRingProgress(0);
+  setRingCaption("Frecuencia dominante", "");
+
+  if (els.hz) {
+    els.hz.textContent = "0.0";
+  }
+
+  els.start.disabled = false;
+  els.stop.disabled = true;
+  els.pdf.disabled = true;
+
+  setStatus("Listo para medir", false);
+
+  drawScope();
+  drawSpectrum([], 0);
+}
+
+
+// «Cambiar respuesta»: la pregunta vuelve a empezar en blanco
+function resetGuidedAnswers() {
+
+  guidedAnswers.machine = null;
+  guidedAnswers.rpm = null;
+  guidedAnswers.rpmUnknown = false;
+  guidedAnswers.speed = null;
+  guidedAnswers.belts = null;
+  guidedConfirmedMachine = null;
+
+  document
+    .querySelectorAll("input[name='guided-machine'], input[name='guided-speed']")
+    .forEach(function (input) {
+      input.checked = false;
+      var option = input.closest(".guided-option");
+      if (option) {
+        option.classList.remove("is-selected");
+      }
+    });
+
+  if (guidedEls.rpmInput) {
+    guidedEls.rpmInput.value = "";
+  }
+
+  if (guidedEls.machineContinue) {
+    guidedEls.machineContinue.disabled = true;
+  }
+}
+
+
+function changeAnswers() {
+
+  resetMeasurementState();
+  resetGuidedAnswers();
+  setGuidedPhase("machine");
+  scrollToElement(guidedEls.root);
+}
+
+
+// Paso 1.5: listo para medir. Cualquier medición anterior se borra:
+// con las respuestas nuevas se vuelve a medir.
 function goToReady() {
+
+  resetMeasurementState();
 
   renderSummary();
   renderPlan();
@@ -1559,13 +1662,6 @@ function goToReady() {
   }
 
   setGuidedPhase("ready");
-
-  if (pendingAccelSamples && pendingAccelSamples.length) {
-    micStatus = "not_needed";
-    lastAcousticPayload = null;
-    reevaluateMeasurement();
-    return;
-  }
 
   scrollToElement(guidedEls.root);
 }
@@ -2017,8 +2113,7 @@ function runGuidedAction(action) {
   }
 
   if (action === "answer") {
-    setGuidedPhase("machine");
-    scrollToElement(guidedEls.root);
+    changeAnswers();
     return;
   }
 
@@ -2146,10 +2241,7 @@ function initGuided() {
 
   // «Cambiar»
   if (guidedEls.change) {
-    guidedEls.change.addEventListener("click", function () {
-      setGuidedPhase("machine");
-      scrollToElement(guidedEls.root);
-    });
+    guidedEls.change.addEventListener("click", changeAnswers);
   }
 
   // 2.3: pregunta de bandas
