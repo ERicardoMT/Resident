@@ -487,6 +487,12 @@
 
       </div>
 
+      <span
+        class="measurement-simple-sub"
+        id="hz-sub"
+        hidden
+      ></span>
+
     </div>
 
   </div>
@@ -1140,8 +1146,24 @@
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+/* Dato extra dentro del círculo (rpm y sonido en la medición con micrófono) */
+.measurement-simple-sub {
+  max-width: 150px;
+  margin-top: 6px;
+  color: #3e97cd;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.measurement-simple-sub[hidden] {
+  display: none;
 }
 
 .measurement-simple-reading {

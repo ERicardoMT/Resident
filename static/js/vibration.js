@@ -182,6 +182,180 @@ var COLORS = {
     acoustic.mute = null;
   }
 
+  // ---- Lectura en vivo del micrófono (solo para el círculo) ----
+  // Misma idea que el servidor (acoustic.py): picos entre 10 y 700 Hz y la
+  // fundamental con más armónicos. El resultado final lo sigue dando el
+  // servidor con los 10 s completos.
+  var LIVE_AC_WINDOW_S = 3;
+  var LIVE_AC_RATE = 2000;
+  var LIVE_AC_NFFT = 16384;
+  var LIVE_AC_F_MIN = 10;
+  var LIVE_AC_F_MAX = 700;
+
+  function fftInPlace(re, im) {
+    var n = re.length;
+    for (var i = 1, j = 0; i < n; i++) {
+      var bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        var tr = re[i]; re[i] = re[j]; re[j] = tr;
+        var ti = im[i]; im[i] = im[j]; im[j] = ti;
+      }
+    }
+    for (var len = 2; len <= n; len <<= 1) {
+      var ang = -2 * Math.PI / len;
+      var wr = Math.cos(ang);
+      var wi = Math.sin(ang);
+      for (var k = 0; k < n; k += len) {
+        var cr = 1;
+        var ci = 0;
+        for (var m = 0; m < len / 2; m++) {
+          var a = k + m;
+          var b = a + len / 2;
+          var xr = re[b] * cr - im[b] * ci;
+          var xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi;
+          re[a] += xr; im[a] += xi;
+          var ncr = cr * wr - ci * wi;
+          ci = cr * wi + ci * wr;
+          cr = ncr;
+        }
+      }
+    }
+  }
+
+  function isMainsHz(f) {
+    var k = Math.round(f / 60);
+    return k >= 1 && Math.abs(f - k * 60) <= 0.5;
+  }
+
+  function liveFundamental(peaks) {
+    var harmonics = peaks.filter(function (p) { return !isMainsHz(p); });
+    var best = null;
+    var bestCount = 0;
+    var candidates = [];
+    harmonics.forEach(function (p) {
+      [1, 2, 3, 4].forEach(function (n) {
+        var c = p / n;
+        if (c >= LIVE_AC_F_MIN && c <= LIVE_AC_F_MAX && !isMainsHz(c)) {
+          candidates.push(c);
+        }
+      });
+    });
+    candidates.sort(function (x, y) { return x - y; });
+    candidates.forEach(function (c) {
+      var matched = {};
+      var count = 0;
+      harmonics.forEach(function (p) {
+        var k = Math.round(p / c);
+        if (k >= 1 && k <= 11 && !matched[k] && Math.abs(p - k * c) <= 0.01 * k * c) {
+          matched[k] = p;
+          count += 1;
+        }
+      });
+      if (count >= 3 && count >= bestCount) {
+        var sum = 0;
+        Object.keys(matched).forEach(function (k) { sum += matched[k] / Number(k); });
+        best = sum / count;
+        bestCount = count;
+      }
+    });
+    return best;
+  }
+
+  // {hz, db}: hz es null si todavía no hay una fundamental clara
+  function liveAcousticReading() {
+    if (!acoustic || !acoustic.rate || !acoustic.chunks.length) return null;
+
+    var rate = acoustic.rate;
+    var need = Math.min(acoustic.length, Math.round(rate * LIVE_AC_WINDOW_S));
+    if (need < rate) return null;
+
+    // Últimas muestras del audio grabado
+    var raw = new Float32Array(need);
+    var pos = need;
+    for (var c = acoustic.chunks.length - 1; c >= 0 && pos > 0; c--) {
+      var chunk = acoustic.chunks[c];
+      var take = Math.min(chunk.length, pos);
+      raw.set(chunk.subarray(chunk.length - take), pos - take);
+      pos -= take;
+    }
+
+    // Nivel de sonido del último medio segundo (dB respecto al máximo)
+    var tail = Math.min(raw.length, Math.round(rate / 2));
+    var energy = 0;
+    for (var e = raw.length - tail; e < raw.length; e++) energy += raw[e] * raw[e];
+    var db = 10 * Math.log10(energy / tail + 1e-12);
+
+    // Promedio por bloques: baja a ~2 kHz (sobra para 10–700 Hz)
+    var step = Math.max(1, Math.floor(rate / LIVE_AC_RATE));
+    var fs = rate / step;
+    var n = Math.min(Math.floor(raw.length / step), LIVE_AC_NFFT);
+    var re = new Float64Array(LIVE_AC_NFFT);
+    var im = new Float64Array(LIVE_AC_NFFT);
+    var mean = 0;
+    for (var i = 0; i < n; i++) {
+      var s = 0;
+      for (var q = 0; q < step; q++) s += raw[i * step + q];
+      re[i] = s / step;
+      mean += re[i];
+    }
+    mean /= n;
+    for (var h = 0; h < n; h++) {
+      re[h] = (re[h] - mean) * (0.5 - 0.5 * Math.cos(2 * Math.PI * h / (n - 1)));
+    }
+    fftInPlace(re, im);
+
+    var df = fs / LIVE_AC_NFFT;
+    var lo = Math.ceil(LIVE_AC_F_MIN / df);
+    var hi = Math.min(Math.floor(LIVE_AC_F_MAX / df), LIVE_AC_NFFT / 2 - 2);
+    var mag = new Float64Array(hi + 2);
+    var band = [];
+    var maxMag = 0;
+    for (var b = lo - 1; b <= hi + 1; b++) {
+      mag[b] = Math.sqrt(re[b] * re[b] + im[b] * im[b]);
+      if (b >= lo && b <= hi) {
+        band.push(mag[b]);
+        if (mag[b] > maxMag) maxMag = mag[b];
+      }
+    }
+    if (maxMag <= 0) return { hz: null, db: db };
+
+    band.sort(function (x, y) { return x - y; });
+    var floor = 4 * band[Math.floor(band.length / 2)];
+    var minDist = Math.max(1, Math.round(1 / df));
+
+    var found = [];
+    for (var p = lo; p <= hi; p++) {
+      if (
+        mag[p] > mag[p - 1] && mag[p] >= mag[p + 1]
+        && mag[p] >= floor && mag[p] >= 0.01 * maxMag
+      ) {
+        found.push(p);
+      }
+    }
+    found.sort(function (x, y) { return mag[y] - mag[x]; });
+
+    var chosen = [];
+    found.forEach(function (idx) {
+      if (chosen.length >= 11) return;
+      for (var z = 0; z < chosen.length; z++) {
+        if (Math.abs(chosen[z] - idx) < minDist) return;
+      }
+      chosen.push(idx);
+    });
+
+    var peaks = chosen.map(function (idx) {
+      var a = mag[idx - 1], bb = mag[idx], cc = mag[idx + 1];
+      var den = a - 2 * bb + cc;
+      var delta = Math.abs(den) > 1e-12 ? 0.5 * (a - cc) / den : 0;
+      return (idx + delta) * df;
+    });
+
+    return { hz: liveFundamental(peaks), db: db };
+  }
+
   // PCM 16 bits little-endian en base64, como lo espera el servidor
   function buildAcousticPayload() {
     if (!acoustic || !acoustic.rate || acoustic.length < acoustic.rate * ACOUSTIC_MIN_S) {
@@ -772,10 +946,25 @@ function setMeasurementUnit(unit) {
   function onMotion(event) {
     var a = event.acceleration;
     var incGravity = event.accelerationIncludingGravity;
-    var src = a && a.x !== null ? a : incGravity;
-    if (!src) return;
-    // Detectar si estamos usando la señal con gravedad incluida (fallback en iOS)
-    if (src === incGravity && (!a || a.x === null)) {
+    var hasLinear = !!(a && a.x !== null && a.x !== undefined);
+    var hasGravity = !!(incGravity && incGravity.x !== null && incGravity.x !== undefined);
+
+    // Calentamiento: el sensor recién encendido a veces manda las primeras
+    // lecturas sin la aceleración lineal. Se espera a que se estabilice y
+    // después se usa SIEMPRE el mismo tipo de lectura (mezclar las dos mete
+    // un salto de 9.8 m/s² que arruinaba la primera medición).
+    if (sensorWarmup) {
+      noteWarmupSample(hasLinear, hasGravity);
+      return;
+    }
+
+    var src;
+    if (useLinearAcceleration) {
+      if (!hasLinear) return;
+      src = a;
+    } else {
+      if (!hasGravity) return;
+      src = incGravity;
       gravityIncluded = true;
     }
     // Tiempo real del evento del sensor (Sección 7.1); el servidor remuestrea.
@@ -2015,6 +2204,69 @@ function setMicPhaseUi(progress, remainingSeconds) {
 }
 
 
+// Texto bajo el número del círculo y título de la lectura
+function setRingCaption(title, sub) {
+
+  var caption = document.getElementById("hz-caption");
+  var subLine = document.getElementById("hz-sub");
+
+  if (caption) {
+    caption.textContent = title;
+  }
+
+  if (subLine) {
+    subLine.textContent = sub || "";
+    subLine.hidden = !sub;
+  }
+}
+
+
+var micLiveLastAt = 0;
+var micLiveLastHz = null;
+
+function updateMicLiveReadout() {
+
+  var reading = null;
+
+  try {
+    reading = liveAcousticReading();
+  } catch (error) {
+    console.warn("[SMAV MIC LIVE]", error);
+  }
+
+  if (!reading) {
+    return;
+  }
+
+  // dB respecto al máximo del micrófono, en palabras
+  var level =
+    reading.db < -60 ? "bajo" : (reading.db < -35 ? "medio" : "alto");
+
+  if (typeof reading.hz === "number") {
+    micLiveLastHz = reading.hz;
+  }
+
+  if (els.hz) {
+    els.hz.textContent =
+      typeof micLiveLastHz === "number" ? micLiveLastHz.toFixed(1) : "—";
+  }
+
+  var sub;
+
+  if (typeof micLiveLastHz === "number") {
+    sub =
+      "≈ " + formatThousands(Math.round(micLiveLastHz * 60)) + " rpm"
+      + " · sonido " + level;
+  } else if (reading.db < -70) {
+    sub = "Casi no se escucha · acerca el teléfono";
+  } else {
+    sub = "Buscando el giro · sonido " + level;
+  }
+
+  setRingCaption("Frecuencia por sonido", sub);
+}
+
+
 // «Medir con micrófono · 10 segundos» (el clic permite usar el micrófono en iOS)
 function startMicrophoneMeasurement() {
 
@@ -2054,9 +2306,14 @@ function startMicrophoneMeasurement() {
       els.pdf.disabled = true;
       els.stop.disabled = false;
 
+      setRingCaption("Frecuencia por sonido", "Escuchando la máquina...");
+
       if (els.hz) {
         els.hz.textContent = "—";
       }
+
+      micLiveLastAt = 0;
+      micLiveLastHz = null;
 
       setStatus(
         "Midiendo con micrófono...",
@@ -2082,6 +2339,12 @@ function startMicrophoneMeasurement() {
             progress,
             Math.max(0, Math.ceil((SIMPLE_MEASUREMENT_DURATION_MS - elapsed) / 1000))
           );
+
+          // Lectura en vivo cada segundo (no envía nada al servidor)
+          if (elapsed - micLiveLastAt >= 1000) {
+            micLiveLastAt = elapsed;
+            updateMicLiveReadout();
+          }
 
           if (progress >= 1) {
             finishMicrophoneMeasurement();
@@ -2453,6 +2716,8 @@ function startCommon(label) {
 
   running = true;
 
+  setRingCaption("Frecuencia dominante", "");
+
   samples = [];
 
   scopeBuffer = [];
@@ -2472,10 +2737,10 @@ hideMeasurementResult();
 
 
   /*
-   * Aquí comienza realmente
-   * la captura completa de 10 segundos.
+   * La captura de 10 s empieza cuando el sensor ya manda datos
+   * estables (ver beginMeasurementCapture).
    */
-  startFullMeasurementCapture();
+  startSensorWarmup();
 
 
   renderMeasurementUnit();
@@ -2531,6 +2796,139 @@ hideMeasurementResult();
   );
 
 
+}
+
+
+// ---- Calentamiento del sensor (antes de los 10 s) ----
+var SENSOR_WARMUP_MIN_MS = 800;
+var SENSOR_WARMUP_STEADY = 20;
+var SENSOR_WARMUP_TIMEOUT_MS = 4000;
+
+var sensorWarmup = null;
+var useLinearAcceleration = true;
+
+function startSensorWarmup() {
+
+  cancelSensorWarmup();
+
+  isMeasurementCapturing = false;
+
+  sensorWarmup = {
+    startedAt: now(),
+    firstAt: null,
+    count: 0,
+    lastKind: null,
+    steady: 0,
+    timer: null,
+  };
+
+  if (els.simpleKicker) {
+    els.simpleKicker.textContent = "PREPARANDO SENSOR...";
+  }
+
+  if (els.simpleHelp) {
+    els.simpleHelp.textContent =
+      "Deja el teléfono quieto sobre la máquina";
+  }
+
+  if (els.simpleProgressBarFill) {
+    els.simpleProgressBarFill.style.width = "0%";
+  }
+
+  setRingProgress(0);
+
+  // Si el sensor no responde, se avisa y se detiene (antes quedaba
+  // midiendo sin datos y la medición salía como fallo)
+  sensorWarmup.timer = setTimeout(function () {
+
+    if (!sensorWarmup) {
+      return;
+    }
+
+    var count = sensorWarmup.count;
+
+    // Llegan datos pero sin aceleración lineal estable:
+    // se mide con lo que hay en vez de fallar
+    if (count >= SENSOR_WARMUP_STEADY) {
+      beginMeasurementCapture(sensorWarmup.lastKind === "linear");
+      return;
+    }
+
+    cancelSensorWarmup();
+
+    if (running) {
+      stop();
+    }
+
+    setStatus(
+      "Sin datos del acelerómetro. Verifica los permisos del sensor.",
+      false
+    );
+
+    smavSetSimpleError(
+      "No estamos recibiendo datos del sensor. "
+      + "Revisa los permisos de movimiento del navegador "
+      + "e intenta de nuevo."
+    );
+
+  }, SENSOR_WARMUP_TIMEOUT_MS);
+}
+
+
+function cancelSensorWarmup() {
+
+  if (sensorWarmup && sensorWarmup.timer !== null) {
+    clearTimeout(sensorWarmup.timer);
+  }
+
+  sensorWarmup = null;
+}
+
+
+function noteWarmupSample(hasLinear, hasGravity) {
+
+  var w = sensorWarmup;
+
+  var kind =
+    hasLinear ? "linear" : (hasGravity ? "gravity" : null);
+
+  if (!kind) {
+    return;
+  }
+
+  var t = now();
+
+  if (w.firstAt === null) {
+    w.firstAt = t;
+  }
+
+  w.count += 1;
+  w.steady = kind === w.lastKind ? w.steady + 1 : 1;
+  w.lastKind = kind;
+
+  if (
+    t - w.firstAt >= SENSOR_WARMUP_MIN_MS
+    && w.steady >= SENSOR_WARMUP_STEADY
+  ) {
+    beginMeasurementCapture(kind === "linear");
+  }
+}
+
+
+// Aquí comienzan realmente los 10 s de medición
+function beginMeasurementCapture(linear) {
+
+  cancelSensorWarmup();
+
+  useLinearAcceleration = !!linear;
+  gravityIncluded = !linear;
+
+  // Lo del calentamiento no cuenta
+  samples = [];
+  scopeBuffer = [];
+
+  startFullMeasurementCapture();
+
   /*
    * La interfaz visual se ejecuta aparte.
    * Si llegara a fallar, NO rompe
@@ -2568,38 +2966,7 @@ function startReal() {
   );
 
 
-  /*
-   * Si después de 2.5 segundos
-   * no recibimos ninguna muestra,
-   * avisamos al usuario.
-   */
-  setTimeout(
-    function () {
-
-      if (
-        running
-        &&
-        samples.length === 0
-      ) {
-
-        setStatus(
-          "Sin datos del acelerómetro. "
-          + "Verifica los permisos del sensor.",
-          false
-        );
-
-
-        smavSetSimpleError(
-          "No estamos recibiendo datos del sensor. "
-          + "Revisa los permisos de movimiento "
-          + "del navegador."
-        );
-
-      }
-
-    },
-    2500
-  );
+  // Si el sensor no responde lo avisa startSensorWarmup
 }
 
 function getMeasurementSamplesForReport() {
@@ -3002,6 +3369,8 @@ requestMeasurementPdfFile()
 }
 
 function stop() {
+
+  cancelSensorWarmup();
 
   if (isMeasurementCapturing) {
 
