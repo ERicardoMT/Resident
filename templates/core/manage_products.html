@@ -1,4 +1,5 @@
 ﻿{% extends "base.html" %}
+{% load static %}
 
 
 {% block title %}
@@ -410,25 +411,35 @@ Administrar productos | SMAV INAHER
 
         <div class="management-product-image">
 
-          {% if producto.image %}
+          {% with image_url=producto.catalog_image_url %}
+
+          {% if image_url %}
 
           <img
 
-            src="{{ producto.image.url }}"
+            src="{{ image_url }}"
 
             alt="{{ producto.name }}"
+
+            loading="lazy"
 
           >
 
           {% else %}
 
-          <span aria-hidden="true">
+          <img
 
-            📦
+            src="{% static 'img/inaher-logo.png' %}"
 
-          </span>
+            alt=""
+
+            class="management-product-placeholder"
+
+          >
 
           {% endif %}
+
+          {% endwith %}
 
         </div>
 

@@ -768,3 +768,49 @@
             min-height: 52px;
         }
     }
+
+
+/* =========================================================
+   COMPUTADORA: la ficha usa el ancho de la pantalla.
+   Imagen y nombre a la izquierda; ficha técnica y botones
+   a la derecha.
+   ========================================================= */
+
+@media (min-width: 900px) {
+
+    .product-page {
+        padding: 32px clamp(16px, 4vw, 56px) 48px;
+    }
+
+    .product-card {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 40px;
+        align-items: start;
+        max-width: none;
+        padding: 32px;
+    }
+
+    .product-media {
+        position: sticky;
+        top: 24px;
+    }
+
+    .product-image-box {
+        min-height: 360px;
+    }
+
+    .product-image {
+        max-height: 420px;
+    }
+
+    .product-description {
+        padding-top: 0;
+        border-top: 0;
+    }
+
+    .product-description table:first-child {
+        margin-top: 0;
+    }
+
+}

@@ -39,6 +39,9 @@
 
     <article class="product-card">
 
+        <!-- En computadora: imagen y nombre a la izquierda, ficha a la derecha -->
+        <div class="product-media">
+
         <!-- Imagen del producto -->
         <div class="product-image-box">
             {% if producto.catalog_image_url %}
@@ -64,6 +67,10 @@
             </h1>
         </header>
 
+        </div>
+
+
+        <div class="product-info">
 
         <!-- Descripción -->
         <div class="product-description">
@@ -145,7 +152,7 @@
                         class="experience-button-icon"
                         aria-hidden="true"
                     >
-                        📱
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="11" y1="18" x2="13" y2="18"></line></svg>
                     </span>
 
                     <span class="experience-button-text">
@@ -164,7 +171,7 @@
                         class="experience-button-icon"
                         aria-hidden="true"
                     >
-                        ◫
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"></path><path d="M3 7l9 5 9-5"></path><line x1="12" y1="12" x2="12" y2="22"></line></svg>
                     </span>
 
                     <span class="experience-button-text">
@@ -241,7 +248,7 @@
                                 class="ar-guide-icon"
                                 aria-hidden="true"
                             >
-                                📱
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="11" y1="18" x2="13" y2="18"></line></svg>
                             </span>
 
                             <strong>
@@ -410,7 +417,7 @@
                         class="launch-ar-button"
                         disabled
                     >
-                        <span aria-hidden="true">📷</span>
+                        <span aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"></path><circle cx="12" cy="13.5" r="3.5"></circle></svg></span>
                         Abrir cámara con esta vista
                     </button>
 
@@ -429,7 +436,7 @@
 
             <!-- Producto sin modelo -->
             <div class="unavailable-message">
-                <span aria-hidden="true">◫</span>
+                <span aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"></path><path d="M3 7l9 5 9-5"></path><line x1="12" y1="12" x2="12" y2="22"></line></svg></span>
 
                 <div>
                     <strong>
@@ -444,6 +451,8 @@
             </div>
 
         {% endif %}
+
+        </div>
 
     </article>
 

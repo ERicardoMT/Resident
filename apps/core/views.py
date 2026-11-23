@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 from django.urls import reverse
 from django.utils import timezone
+from .description_text import remove_description_rows
 from .excel import (
     MAX_ERRORS_SHOWN,
     build_catalog_workbook,
@@ -629,6 +630,11 @@ def productos_dashboard_view(request):
 
     productos = (
         productos_queryset
+        # La foto del producto puede venir de los datos técnicos importados
+        .select_related(
+            "antivibration_data",
+            "leveler_data",
+        )
         .order_by(
             "-created_at",
             "-id",
@@ -1522,6 +1528,10 @@ def catalog_model_3d_proxy(
 
 
 
+# Renglones de la ficha técnica que no se muestran en la página del producto
+PRODUCT_PAGE_HIDDEN_ROWS = ("3D", "Modelo 3D")
+
+
 def producto_detalle_view(request, nombre_producto):
     # Un producto que no existe o está dado de baja responde 404
     producto_encontrado = CatalogItem.objects.filter(
@@ -1535,10 +1545,14 @@ def producto_detalle_view(request, nombre_producto):
         )
 
     producto_encontrado.description = (
-        normalize_kg_text(
-            sanitize_catalog_html(
-                producto_encontrado.description
-            )
+        remove_description_rows(
+            normalize_kg_text(
+                sanitize_catalog_html(
+                    producto_encontrado.description
+                )
+            ),
+            # El modelo ya se ve con el botón de la página
+            PRODUCT_PAGE_HIDDEN_ROWS,
         )
     )
 

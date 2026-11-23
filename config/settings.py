@@ -82,11 +82,15 @@ DEBUG = env_bool(
 # permite el túnel de pruebas con el celular.
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS",
-    "127.0.0.1,localhost,.devtunnels.ms",
+    "127.0.0.1,localhost,[::1],.devtunnels.ms",
 )
 
+# El túnel de pruebas (Puertos de VS Code) entrega la página por HTTPS en
+# https://<algo>.devtunnels.ms. Sin esto, todo formulario enviado por el túnel
+# (iniciar sesión, PDF, guardar productos) responde 403 por CSRF.
 CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
+    "https://*.devtunnels.ms",
 )
 
 

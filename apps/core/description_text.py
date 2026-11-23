@@ -276,3 +276,21 @@ def same_description(first: str | None, second: str | None) -> bool:
     """True si dos descripciones muestran exactamente lo mismo."""
 
     return _tokens(first or "") == _tokens(second or "")
+
+
+def remove_description_rows(html: str, labels: tuple[str, ...]) -> str:
+    """Quita de la tabla de datos los renglones con esas etiquetas.
+
+    Se usa en la ficha del producto: el renglón «3D» trae un enlace al
+    archivo del modelo y la página ya tiene su propio botón para verlo.
+    """
+
+    if not html or not labels:
+        return html or ""
+    names = "|".join(re.escape(label) for label in labels)
+    row = re.compile(
+        r"<tr\b[^>]*>\s*<t[hd]\b[^>]*>\s*(?:<(?:strong|b)>\s*)?"
+        rf"(?:{names})\s*:?\s*(?:</(?:strong|b)>\s*)?</t[hd]>.*?</tr>",
+        re.IGNORECASE | re.DOTALL,
+    )
+    return row.sub("", html)

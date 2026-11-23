@@ -418,6 +418,18 @@ Elegir mi nivelador | SMAV INAHER
     gap: 10px;
   }
 
+  /* En computadora, las opciones en dos columnas */
+  @media (min-width: 900px) {
+    .selector-choice-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .selector-choice-card {
+      height: 100%;
+    }
+  }
+
   .selector-choice {
     position: relative;
     display: block;

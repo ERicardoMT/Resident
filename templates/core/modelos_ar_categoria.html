@@ -211,7 +211,7 @@
  */
 .ar-products-inner {
     width: calc(100% - 64px);
-    max-width: 980px;
+    max-width: none;
 
     margin:
         0
@@ -450,6 +450,20 @@
 
 .global-contact-slot {
     padding-top: 42px !important;
+}
+
+
+/* =========================================================
+   COMPUTADORA: más columnas según el ancho de la pantalla
+   ========================================================= */
+
+@media (min-width: 1100px) {
+
+    .ar-product-grid {
+        grid-template-columns:
+            repeat(auto-fill, minmax(230px, 1fr));
+    }
+
 }
 
 

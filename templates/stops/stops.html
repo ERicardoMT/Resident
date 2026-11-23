@@ -472,13 +472,6 @@ DATOS TÉCNICOS OPCIONALES
           <h1 class="page-title result-page-title">
             Recomendación
           </h1>
-
-    <span
-      id="antivibration-result-folio"
-      class="result-folio"
-    >
-      Folio AV-0000 · guárdalo
-    </span>
   </div>
 
   <p
@@ -4080,7 +4073,6 @@ input:checked
         "antivibration-category-clear"
       );
 
-    let currentAntivibrationFolio = "";  
 
     const calculateButton =
       document.getElementById(
@@ -4122,11 +4114,6 @@ input:checked
         ".selector-heading"
       );
 
-    const antivibrationResultFolio =
-      document.getElementById(
-        "antivibration-result-folio"
-      );
-    
       const antivibrationGuidanceWhatsapp =
       document.getElementById(
         "antivibration-guidance-whatsapp"
@@ -4270,15 +4257,6 @@ const resultNoneWhatsapp =
   );
 
 
-    function generateAntivibrationFolio() {
-      const random =
-          Math.floor(
-            1000
-          + Math.random() * 9000
-        );
-
-          return "AV-" + random;
-        }  
 
 
     function formatNumber(value) {
@@ -4977,26 +4955,9 @@ function renderRecommended(
 
     selectorHeading.hidden = true;
 
-    if (!currentAntivibrationFolio) {
-  currentAntivibrationFolio =
-    generateAntivibrationFolio();
-}
-
-const folio =
-  currentAntivibrationFolio;
-
-antivibrationResultFolio.textContent =
-  "Folio "
-  + folio
-  + " · guárdalo";
-
 const guidanceWhatsappMessage =
-  (
-    "Buen día, necesito ayuda para validar "
-    + "mi selección de antivibratorio. "
-    + "Mi folio es: "
-    + folio
-  );
+  "Buen día, necesito ayuda para validar "
+  + "mi selección de antivibratorio.";
 
 const whatsappUrl =
   (

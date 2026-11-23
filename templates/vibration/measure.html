@@ -1974,6 +1974,19 @@
   gap: 10px;
 }
 
+/* En computadora, las opciones en dos columnas */
+@media (min-width: 900px) {
+  .guided-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .guided-speed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
 .guided-option {
   position: relative;
   display: flex;

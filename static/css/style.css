@@ -2850,7 +2850,7 @@ a {
   width: 100%;
   padding:
     0
-    clamp(14px, 4vw, 42px)
+    clamp(16px, 4vw, 56px)
     34px;
 }
 
@@ -5950,15 +5950,19 @@ body {
 }
 
 /*
- * El contenido se mantiene centrado y con un ancho
- * cómodo de lectura en pantallas grandes.
+ * El contenido ocupa todo el ancho de la pantalla.
+ * Solo queda un margen a los lados que crece con la
+ * pantalla: 16 px en teléfono, hasta 56 px en computadora.
  */
 .home-content,
+.home-shell .home-content,
 .app-shell:not(.home-shell) > .page {
   width: 100%;
-  max-width: 1240px;
-  margin-right: auto;
-  margin-left: auto;
+  max-width: none;
+  margin-right: 0;
+  margin-left: 0;
+  padding-right: clamp(16px, 4vw, 56px);
+  padding-left: clamp(16px, 4vw, 56px);
 }
 
 /*
@@ -5967,4 +5971,198 @@ body {
  */
 .app-shell:not(.home-shell) > .page {
   background: transparent;
+}
+
+
+/* =========================================================
+   INICIO: «Mide con tu teléfono · Elige tu modelo ·
+   Visualízalo en tu máquina» como texto, no como botones
+   ========================================================= */
+
+.hero-badges,
+.home-shell .hero-badges {
+  gap: 6px 0;
+}
+
+.hero-badges span,
+.home-shell .hero-badges span {
+  padding: 0;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+}
+
+.hero-badges span::before,
+.hero-badges span::after {
+  content: none;
+}
+
+.hero-badges span + span::before {
+  content: "·";
+  display: inline-block;
+  margin: 0 12px;
+  color: rgba(136, 224, 255, 0.9);
+}
+
+@media (hover: hover) {
+  .home-shell .hero-badges span:hover {
+    background: none;
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+
+/* =========================================================
+   MENÚS EN COMPUTADORA
+   En pantallas anchas los menús de una sola columna pasan
+   a dos columnas para aprovechar el ancho.
+   ========================================================= */
+
+@media (min-width: 900px) {
+
+  .catalog-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .catalog-menu > li {
+    display: flex;
+    min-width: 0;
+  }
+
+  .catalog-menu .menu-item {
+    width: 100%;
+    min-height: 112px;
+    padding: 18px;
+  }
+
+  .catalog-menu .menu-text .title {
+    font-size: 18.5px;
+  }
+
+  .catalog-menu .menu-text .subtitle {
+    font-size: 15.5px;
+  }
+
+}
+
+
+/* =========================================================
+   ADMINISTRAR PRODUCTOS: foto del producto y botones
+   ========================================================= */
+
+.management-product-image {
+  flex-basis: 56px;
+  width: 56px;
+  height: 56px;
+  padding: 4px;
+  background: #ffffff;
+}
+
+.management-product-image img.management-product-placeholder {
+  opacity: 0.25;
+}
+
+.management-item > .management-controls {
+  flex-basis: 112px;
+  width: 112px;
+}
+
+.management-item .management-action {
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .hero-badges,
+  .home-shell .hero-badges {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .hero-badges span + span::before {
+    content: none;
+  }
+}
+
+
+/* =========================================================
+   CONTACTO DIRECTO: cada botón con el color de su canal
+   en todo el botón, no solo en el ícono
+   ========================================================= */
+
+.home-contact .home-contact-action {
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 16px rgba(3, 28, 51, 0.18);
+}
+
+.home-contact .home-contact-action-whatsapp {
+  background: #1a9e52;
+}
+
+.home-contact .home-contact-action-instagram {
+  background:
+    linear-gradient(
+      135deg,
+      #e1306c 0%,
+      #c13584 45%,
+      #833ab4 100%
+    );
+}
+
+.home-contact .home-contact-action-email {
+  background: #5d6b78;
+}
+
+.home-contact .home-contact-action-phone {
+  background: #1479b8;
+}
+
+/* El ícono va en un cuadro claro sobre el color del botón */
+.home-contact .home-contact-action .home-contact-action-icon {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.home-contact .home-contact-action-copy small {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+@media (hover: hover) {
+  .home-contact .home-contact-action:hover {
+    filter: brightness(1.08);
+    border-color: rgba(255, 255, 255, 0.35);
+    box-shadow: 0 10px 24px rgba(3, 28, 51, 0.28);
+  }
+
+  .home-contact .home-contact-action-whatsapp:hover {
+    background: #1a9e52;
+  }
+
+  .home-contact .home-contact-action-instagram:hover {
+    background:
+      linear-gradient(
+        135deg,
+        #e1306c 0%,
+        #c13584 45%,
+        #833ab4 100%
+      );
+  }
+
+  .home-contact .home-contact-action-email:hover {
+    background: #5d6b78;
+  }
+
+  .home-contact .home-contact-action-phone:hover {
+    background: #1479b8;
+  }
 }
