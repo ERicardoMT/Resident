@@ -198,6 +198,110 @@ class CatalogExcelTests(TestCase):
         self.ap.refresh_from_db()
         self.assertEqual(self.ap.description, "<p>Nueva x</p>")
 
+    def test_3d_row_is_not_in_excel(self):
+        # El renglón «3D» no sale en el Excel y, al volver a subirlo sin
+        # cambios, el producto queda igual
+        original = (
+            '<table><tbody><tr><th>Modelo</th><td>CDC-2</td></tr>'
+            '<tr><th>3D</th><td><a href="https://x.com/cdc.glb" '
+            'target="_blank" rel="noopener noreferrer">Ver información</a></td></tr>'
+            '</tbody></table>'
+        )
+        self.cdc.description = original
+        self.cdc.save()
+        sheet = load_workbook(build_catalog_workbook())[PRODUCTS_SHEET]
+        headers = [cell.value for cell in sheet[1]]
+        cdc = next(row for row in sheet.iter_rows(min_row=2, values_only=True) if row[1] == "CDC-2")
+
+        self.assertEqual(cdc[column(headers, "Descripción") - 1], "Modelo: CDC-2")
+        result = import_catalog_workbook(build_catalog_workbook())
+        self.assertTrue(result.ok, result.errors)
+        self.assertEqual(result.updated, 0)
+        self.cdc.refresh_from_db()
+        self.assertEqual(self.cdc.description, original)
+
+    def test_3d_row_written_in_excel_is_not_saved(self):
+        def edit(sheet, headers):
+            for row in sheet.iter_rows(min_row=2):
+                if row[1].value == "AP-151":
+                    row[column(headers, "Descripción") - 1].value = (
+                        "Color: Negro\n3D: https://x.com/a.glb"
+                    )
+
+        result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+        self.assertTrue(result.ok, result.errors)
+        self.ap.refresh_from_db()
+        self.assertEqual(
+            self.ap.description,
+            "<table><tbody><tr><th>Color</th><td>Negro</td></tr></tbody></table>",
+        )
+
+    def test_new_product_with_links(self):
+        glb = "https://inahermex.com/wp-content/uploads/2023/01/NUEVO.glb"
+
+        def edit(sheet, headers):
+            new_row = [None] * len(headers)
+            new_row[column(headers, "Clave") - 1] = "NUEVO-1"
+            new_row[column(headers, "Categoría") - 1] = "Accionamiento"
+            new_row[column(headers, "Descripción") - 1] = "Color: Negro"
+            new_row[column(headers, "Imagen (link)") - 1] = "https://x.com/nuevo.png"
+            new_row[column(headers, "Modelo 3D (link .glb)") - 1] = glb
+            new_row[column(headers, "Ficha técnica (link)") - 1] = "https://x.com/nuevo.pdf"
+            sheet.append(new_row)
+
+        result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+        self.assertTrue(result.ok, result.errors)
+        new = CatalogItem.objects.get(name="NUEVO-1")
+        self.assertEqual(new.catalog_image_url, "https://x.com/nuevo.png")
+        self.assertEqual(new.catalog_technical_sheet_url, "https://x.com/nuevo.pdf")
+        self.assertEqual(new.external_model_3d_url, glb)
+        # El 3D va al botón (por el proxy), no a la tabla de información
+        self.assertEqual(new.model_url, reverse("catalog_model_3d", kwargs={"product_id": new.pk}))
+        self.assertNotIn(".glb", new.description)
+
+        # Se exporta igual y al volver a subirlo no cambia nada
+        again = import_catalog_workbook(build_catalog_workbook())
+        self.assertTrue(again.ok, again.errors)
+        self.assertEqual(again.updated, 0)
+
+    def test_empty_link_keeps_value(self):
+        self.ap.image_url = "https://x.com/ap.png"
+        self.ap.save()
+
+        def edit(sheet, headers):
+            for row in sheet.iter_rows(min_row=2):
+                if row[1].value == "AP-151":
+                    row[column(headers, "Imagen (link)") - 1].value = None
+
+        result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+        self.assertTrue(result.ok, result.errors)
+        self.ap.refresh_from_db()
+        self.assertEqual(self.ap.image_url, "https://x.com/ap.png")
+
+    def test_invalid_links_are_rejected(self):
+        cases = [
+            ("Imagen (link)", "nuevo.png", "no es un link válido"),
+            ("Modelo 3D (link .glb)", "https://otro.com/a.glb", "inahermex.com"),
+            ("Modelo 3D (link .glb)", "https://inahermex.com/a.pdf", ".glb"),
+        ]
+        for header, value, message in cases:
+            with self.subTest(value=value):
+                def edit(sheet, headers, header=header, value=value):
+                    for row in sheet.iter_rows(min_row=2):
+                        if row[1].value == "AP-151":
+                            row[column(headers, header) - 1].value = value
+
+                result = import_catalog_workbook(edit_workbook(build_catalog_workbook(), edit))
+
+                self.assertFalse(result.ok)
+                self.assertIn(message, " ".join(result.errors))
+                self.ap.refresh_from_db()
+                self.assertEqual(self.ap.image_url, "")
+                self.assertEqual(self.ap.model_3d_url, "")
+
     def test_template_has_headers_only(self):
         sheet = load_workbook(build_catalog_workbook(template=True))[PRODUCTS_SHEET]
         self.assertEqual(sheet.max_row, 1)

@@ -13,7 +13,10 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import Any
+from urllib.parse import urlparse
 
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
@@ -21,10 +24,13 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .description_text import (
+    HIDDEN_DESCRIPTION_ROWS,
     description_to_text,
+    remove_description_rows,
     same_description,
     text_to_description,
 )
+from .models import is_allowed_3d_model_url
 from .models import (
     SUBCATEGORIES_BY_CATEGORY,
     AntivibrationTechnicalData,
@@ -57,11 +63,22 @@ PRODUCT_COLUMNS = [
     ("Orden", "sort_order"),
 ]
 
-# Archivos: se exportan como referencia; no se importan desde Excel
+# Links que sí se importan: (encabezado, campo, lo que ya traía el producto).
+# Al exportar se muestra el link que usa hoy el producto; al importar, una
+# celda vacía o el mismo link no cambian nada.
+LINK_COLUMNS = [
+    ("Imagen (link)", "image_url", "imported_image_url"),
+    ("Modelo 3D (link .glb)", "model_3d_url", "imported_model_3d_url"),
+    ("Ficha técnica (link)", "technical_sheet_url", "imported_technical_sheet_url"),
+]
+MAX_LINK_LENGTH = 500
+
+# Archivos subidos desde «Editar producto»: se exportan como referencia;
+# no se importan desde Excel y tienen prioridad sobre el link
 FILE_COLUMNS = [
-    ("Imagen (solo lectura)", "image"),
-    ("Modelo 3D (solo lectura)", "model_3d"),
-    ("Modelo AR (solo lectura)", "ar_model"),
+    ("Imagen subida (solo lectura)", "image"),
+    ("Modelo 3D subido (solo lectura)", "model_3d"),
+    ("Modelo AR subido (solo lectura)", "ar_model"),
 ]
 
 ANTIVIBRATION_PREFIX = "Antivibratorio · "
@@ -116,6 +133,7 @@ READONLY_FILL = PatternFill("solid", fgColor="E6E9EE")
 def _headers() -> list[str]:
     return (
         [header for header, _ in PRODUCT_COLUMNS]
+        + [header for header, _, _ in LINK_COLUMNS]
         + [header for header, _ in FILE_COLUMNS]
         + [ANTIVIBRATION_PREFIX + header for header, _ in ANTIVIBRATION_COLUMNS]
         + [LEVELER_PREFIX + header for header, _ in LEVELER_COLUMNS]
@@ -208,11 +226,18 @@ def _write_products(sheet, items) -> None:
             item.name,
             category_labels.get(item.category, item.category),
             subcategory_labels.get(item.subcategory or "", item.subcategory or ""),
-            description_to_text(item.description),
+            # Sin el renglón «3D»: el modelo se sube desde «Editar producto»
+            description_to_text(
+                remove_description_rows(item.description, HIDDEN_DESCRIPTION_ROWS)
+            ),
             item.price_label,
             item.badge,
             "Sí" if item.is_active else "No",
             item.sort_order,
+        ]
+        row += [
+            getattr(item, field_name) or getattr(item, imported_name)
+            for _, field_name, imported_name in LINK_COLUMNS
         ]
         row += [
             getattr(item, field_name).name if getattr(item, field_name) else ""
@@ -228,12 +253,12 @@ def _write_products(sheet, items) -> None:
         ]
         sheet.append(row)
 
-    widths = [8, 18, 22, 26, 40, 12, 12, 9, 8] + [22] * len(FILE_COLUMNS)
+    widths = [8, 18, 22, 26, 40, 12, 12, 9, 8] + [34] * len(LINK_COLUMNS) + [22] * len(FILE_COLUMNS)
     widths += [20] * (len(ANTIVIBRATION_COLUMNS) + len(LEVELER_COLUMNS))
     _style_header(sheet, widths)
 
     # Columnas de solo lectura en gris
-    first_file_col = len(PRODUCT_COLUMNS) + 1
+    first_file_col = len(PRODUCT_COLUMNS) + len(LINK_COLUMNS) + 1
     for column in range(first_file_col, first_file_col + len(FILE_COLUMNS)):
         sheet.cell(row=1, column=column).fill = READONLY_FILL
         sheet.cell(row=1, column=column).font = Font(bold=True, color="5F6B7A")
@@ -251,7 +276,7 @@ def _write_instructions(sheet) -> None:
         ["2. Si el ID tiene número, se actualiza ese producto (puedes cambiarle la clave)."],
         ["3. Si el ID está vacío, se busca la clave: si existe se actualiza; si no, se crea un producto nuevo."],
         ["4. Clave y Categoría son obligatorias. Activo acepta Sí o No."],
-        ["5. Las columnas \"solo lectura\" (imagen y modelos 3D) no se importan: esos archivos se suben desde Editar producto."],
+        ["5. Imagen (link), Modelo 3D (link .glb) y Ficha técnica (link): pega el link completo (https://...). El modelo 3D debe ser un archivo .glb de inahermex.com; se ve en los botones \"Explorar producto\" y \"Ver en mi espacio\", no en la tabla de información. Una celda vacía no borra el link. Las columnas \"subido (solo lectura)\" son archivos que se suben desde Editar producto y, si existen, se usan en lugar del link."],
         ["6. Los datos técnicos solo se guardan si llenas al menos una columna de su grupo (Antivibratorio · o Nivelador ·). Una celda vacía no borra el dato."],
         ["7. Si algún renglón tiene error no se guarda nada, y el panel te dice qué renglón corregir."],
         ["8. No cambies los nombres de las columnas ni el nombre de la hoja \"Productos\"."],
@@ -422,6 +447,38 @@ def _technical_values(row: dict[str, Any], prefix: str, columns, row_number: int
     return values
 
 
+def _link_value(
+    raw: Any,
+    header: str,
+    field_name: str,
+    row_number: int,
+    errors: list[str],
+) -> str | None:
+    """Valida un link del Excel. None si la celda está vacía o tiene error."""
+
+    value = _text(raw)
+    if not value:
+        return None
+    if len(value) > MAX_LINK_LENGTH:
+        errors.append(f"Renglón {row_number}: \"{header}\" tiene más de {MAX_LINK_LENGTH} caracteres.")
+        return None
+    try:
+        URLValidator(schemes=["http", "https"])(value)
+    except ValidationError:
+        errors.append(f"Renglón {row_number}: \"{header}\" no es un link válido. Debe empezar con https://")
+        return None
+    if field_name == "model_3d_url":
+        if not is_allowed_3d_model_url(value):
+            errors.append(
+                f"Renglón {row_number}: \"{header}\" debe ser un link https:// de inahermex.com."
+            )
+            return None
+        if not urlparse(value).path.lower().endswith(".glb"):
+            errors.append(f"Renglón {row_number}: \"{header}\" debe terminar en .glb.")
+            return None
+    return value
+
+
 def import_catalog_workbook(uploaded_file) -> ImportResult:
     """Valida todo el archivo y, solo si no hay errores, guarda los cambios."""
     result = ImportResult()
@@ -459,7 +516,10 @@ def import_catalog_workbook(uploaded_file) -> ImportResult:
     category_codes = _category_maps()[0]
     subcategory_codes, _, allowed_subcategories = _subcategory_maps()
 
-    items_by_id = {item.id: item for item in CatalogItem.objects.all()}
+    items_by_id = {
+        item.id: item
+        for item in CatalogItem.objects.select_related("antivibration_data", "leveler_data")
+    }
     ids_by_name = {item.name.casefold(): item.id for item in items_by_id.values()}
     av_owner = dict(AntivibrationTechnicalData.objects.values_list("model_code", "product_id"))
     lv_owner = dict(LevelerTechnicalData.objects.values_list("model_code", "product_id"))
@@ -536,10 +596,32 @@ def import_catalog_workbook(uploaded_file) -> ImportResult:
         if "description" not in values and "Descripción (HTML)" in headers:
             values["description"] = _text(row.get("Descripción (HTML)"))
         if "description" in values:
-            values["description"] = text_to_description(values["description"])
-            # Mismo contenido que ya está guardado: se conserva tal cual
-            if item is not None and same_description(values["description"], item.description):
+            # Si alguien escribe un renglón «3D», tampoco se guarda
+            values["description"] = remove_description_rows(
+                text_to_description(values["description"]),
+                HIDDEN_DESCRIPTION_ROWS,
+            )
+            # Mismo contenido que ya está guardado (sin contar el renglón «3D»
+            # que el Excel ya no trae): se conserva tal cual
+            if item is not None and same_description(
+                values["description"],
+                remove_description_rows(item.description, HIDDEN_DESCRIPTION_ROWS),
+            ):
                 values["description"] = item.description
+        # Links: vacío o el mismo que ya usa el producto = sin cambio
+        for header, field_name, imported_name in LINK_COLUMNS:
+            if header not in headers:
+                continue
+            link = _link_value(row.get(header), header, field_name, row_number, errors)
+            if link is None:
+                continue
+            current = (
+                (getattr(item, field_name) or getattr(item, imported_name))
+                if item is not None
+                else ""
+            )
+            if link != current:
+                values[field_name] = link
         if values.get("price_label") == "":
             values["price_label"] = "Cotizar"
         if len(values.get("price_label", "")) > 40 or len(values.get("badge", "")) > 40:

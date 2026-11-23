@@ -814,3 +814,23 @@
     }
 
 }
+
+
+/* Botón de ficha técnica (link capturado en el Excel) */
+.product-sheet-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 11px 16px;
+    color: #0a5290;
+    font-weight: 800;
+    text-decoration: none;
+    background: #eef5fb;
+    border: 1px solid #c8dcec;
+    border-radius: 11px;
+}
+
+.product-sheet-link:hover {
+    background: #e2eef8;
+}

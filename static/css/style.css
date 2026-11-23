@@ -6166,3 +6166,28 @@ body {
     background: #1479b8;
   }
 }
+
+
+/* Mediciones: el botón «Descargar PDF» toma el ancho de su texto */
+.management-item > .management-controls.management-controls-auto {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.management-controls-auto .management-action {
+  padding-right: 14px;
+  padding-left: 12px;
+}
+
+.management-controls-auto .management-action svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 420px) {
+  .management-item > .management-controls.management-controls-auto {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 0 100%;
+    width: 100%;
+    padding-left: 58px;
+  }
+}

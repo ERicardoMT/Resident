@@ -1,6 +1,29 @@
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.urls import reverse
+from urllib.parse import urlparse
+
+# Únicos servidores de los que se aceptan modelos 3D por link. El navegador
+# los pide a través de Django (catalog_model_3d), que no puede quedar abierto
+# a cualquier dirección.
+ALLOWED_3D_MODEL_HOSTS = {
+    "inahermex.com",
+    "www.inahermex.com",
+}
+
+
+def is_allowed_3d_model_url(source_url):
+    """True si el link apunta a un servidor de modelos 3D permitido."""
+
+    try:
+        parsed = urlparse(source_url or "")
+    except ValueError:
+        return False
+
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in ALLOWED_3D_MODEL_HOSTS
+    )
 
 class CatalogCategory(models.TextChoices):
     ANTIVIBRATORIOS = (
@@ -256,6 +279,24 @@ class CatalogItem(models.Model):
         verbose_name="Modelo de realidad aumentada",
     )
 
+    # Links que se capturan en el Excel. Si el producto tiene un archivo
+    # subido desde «Editar producto», se usa el archivo.
+    image_url = models.URLField(
+        "Imagen (link)",
+        max_length=500,
+        blank=True,
+    )
+    model_3d_url = models.URLField(
+        "Modelo 3D (link .glb)",
+        max_length=500,
+        blank=True,
+    )
+    technical_sheet_url = models.URLField(
+        "Ficha técnica (link)",
+        max_length=500,
+        blank=True,
+    )
+
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -297,10 +338,18 @@ class CatalogItem(models.Model):
         """
         Devuelve el origen remoto del modelo 3D.
 
-        Los modelos importados desde Excel se
-        conservan dentro de raw_data para evitar
-        duplicar archivos binarios en PostgreSQL.
+        Primero el link capturado en el Excel (model_3d_url); después el
+        que venía en los datos técnicos importados (raw_data).
         """
+
+        if self.model_3d_url:
+            return self.model_3d_url.strip()
+
+        return self.imported_model_3d_url
+
+    @property
+    def imported_model_3d_url(self):
+        """El modelo 3D que venía en los datos técnicos importados."""
 
         technical_sources = (
             "antivibration_data",
@@ -406,13 +455,23 @@ class CatalogItem(models.Model):
 
         Prioridad:
         1. Imagen subida manualmente.
-        2. Imagen importada del Excel de antivibratorios.
-        3. Imagen importada del Excel de niveladores.
+        2. Link de imagen capturado en el Excel.
+        3. Imagen importada del Excel de antivibratorios.
+        4. Imagen importada del Excel de niveladores.
         """
 
         # Imagen subida desde el panel.
         if self.image and self.image.name:
             return self.image.url
+
+        if self.image_url:
+            return self.image_url.strip()
+
+        return self.imported_image_url
+
+    @property
+    def imported_image_url(self):
+        """La imagen que venía en los datos técnicos importados."""
 
         technical_sources = (
             "antivibration_data",
@@ -466,9 +525,18 @@ class CatalogItem(models.Model):
         """
         Devuelve la mejor ficha técnica disponible.
 
-        Busca primero un URL técnico explícito
-        y después los datos importados del Excel.
+        1. Link capturado en el Excel (technical_sheet_url).
+        2. Lo que venía en los datos técnicos importados.
         """
+
+        if self.technical_sheet_url:
+            return self.technical_sheet_url.strip()
+
+        return self.imported_technical_sheet_url
+
+    @property
+    def imported_technical_sheet_url(self):
+        """La ficha que venía en los datos técnicos importados."""
 
         technical_sources = (
             "antivibration_data",

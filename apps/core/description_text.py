@@ -278,6 +278,12 @@ def same_description(first: str | None, second: str | None) -> bool:
     return _tokens(first or "") == _tokens(second or "")
 
 
+# Renglones de la ficha que no se muestran en la página del producto ni salen
+# en el Excel: el modelo 3D se ve con el botón de la página y se sube desde
+# «Editar producto».
+HIDDEN_DESCRIPTION_ROWS = ("3D", "Modelo 3D")
+
+
 def remove_description_rows(html: str, labels: tuple[str, ...]) -> str:
     """Quita de la tabla de datos los renglones con esas etiquetas.
 

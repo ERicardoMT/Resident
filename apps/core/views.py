@@ -1,3 +1,4 @@
+from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -13,7 +14,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 from django.urls import reverse
 from django.utils import timezone
-from .description_text import remove_description_rows
+from .description_text import HIDDEN_DESCRIPTION_ROWS, remove_description_rows
 from .excel import (
     MAX_ERRORS_SHOWN,
     build_catalog_workbook,
@@ -32,6 +33,7 @@ from .models import (
     CatalogItem,
     CatalogSubcategory,
     CustomCatalogCategory,
+    is_allowed_3d_model_url,
 )
 
 
@@ -1276,32 +1278,7 @@ def agregar_producto_view(request):
         },
     )
 
-ALLOWED_3D_MODEL_HOSTS = {
-    "inahermex.com",
-    "www.inahermex.com",
-}
-
-
-def is_allowed_3d_model_url(
-    source_url,
-):
-    """
-    Impide que el proxy 3D pueda utilizarse
-    para solicitar servidores arbitrarios.
-    """
-
-    try:
-        parsed = urlparse(
-            source_url
-        )
-    except ValueError:
-        return False
-
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname
-        in ALLOWED_3D_MODEL_HOSTS
-    )
+# El servidor permitido para modelos 3D vive en models.py (lo usa también el Excel)
 
 
 @require_GET
@@ -1528,13 +1505,12 @@ def catalog_model_3d_proxy(
 
 
 
-# Renglones de la ficha técnica que no se muestran en la página del producto
-PRODUCT_PAGE_HIDDEN_ROWS = ("3D", "Modelo 3D")
-
-
 def producto_detalle_view(request, nombre_producto):
     # Un producto que no existe o está dado de baja responde 404
-    producto_encontrado = CatalogItem.objects.filter(
+    producto_encontrado = CatalogItem.objects.select_related(
+        "antivibration_data",
+        "leveler_data",
+    ).filter(
         name=nombre_producto,
         is_active=True,
     ).first()
@@ -1552,15 +1528,24 @@ def producto_detalle_view(request, nombre_producto):
                 )
             ),
             # El modelo ya se ve con el botón de la página
-            PRODUCT_PAGE_HIDDEN_ROWS,
+            HIDDEN_DESCRIPTION_ROWS,
         )
     )
+
+    # Ficha técnica como botón, solo si su link no aparece ya en la tabla
+    ficha_url = producto_encontrado.catalog_technical_sheet_url
+    if ficha_url and (
+        ficha_url in producto_encontrado.description
+        or escape(ficha_url) in producto_encontrado.description
+    ):
+        ficha_url = ""
 
     return render(
         request,
         "core/producto_detalle.html",
         {
             "producto": producto_encontrado,
+            "ficha_url": ficha_url,
         },
     )
 
