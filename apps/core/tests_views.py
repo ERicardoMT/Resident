@@ -94,12 +94,24 @@ class MeasurementPdfTests(TestCase):
             for t in times
         ]
 
-    def post_pdf(self, token):
+    def post_pdf(self, token, guided=None):
+        # «Con bandas · Lenta» a 14.4 Hz: el acelerómetro la detecta (verde)
         return self.client.post(
             reverse("measurement-pdf"),
-            data={"samples": self.samples, "measurement_token": token},
+            data={
+                "samples": self.samples,
+                "measurement_token": token,
+                "guided": guided or {"machine": "belts", "speed": "slow"},
+            },
             content_type="application/json",
         )
+
+    def test_pdf_only_with_green_result(self):
+        response = self.post_pdf(
+            "44444444-4444-4444-8444-444444444444",
+            guided={"machine": "direct", "rpm": 3450},
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_same_token_returns_same_pdf(self):
         token = "6a0f0a3e-3b1e-4c55-9d5a-2f1b9c7e4d10"

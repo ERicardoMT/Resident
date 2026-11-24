@@ -132,11 +132,12 @@ class AnalyzeRequestSerializer(serializers.Serializer):
                 )
             )
 
-        if duration_ms > 10_000:
+        # 10 s; 20 s en «De golpe» y «Otra o no sé» (con margen)
+        if duration_ms > 21_000:
             raise serializers.ValidationError(
                 (
                     "La ventana de medición no puede "
-                    "superar los 10 segundos."
+                    "superar los 20 segundos."
                 )
             )
 

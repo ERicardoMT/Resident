@@ -71,6 +71,44 @@ def _is_mains(freq_hz: float) -> bool:
     return k >= 1 and abs(freq_hz - k * MAINS_HZ) <= MAINS_TOLERANCE_HZ
 
 
+# Gráfica del reporte: espectro de sonido hasta unos 9 armónicos
+SPECTRUM_CHART_POINTS = 400
+SPECTRUM_CHART_MIN_HZ = 250.0
+
+
+def chart_max_hz(f0: float | None) -> float:
+    """Hasta dónde llega el eje: la fundamental y sus múltiplos (250 Hz con 29 Hz)."""
+
+    if not f0:
+        return 250.0
+    top = max(SPECTRUM_CHART_MIN_HZ, min(ACOUSTIC_F_MAX_HZ, f0 * 8.5))
+    return float(np.ceil(top / 50.0) * 50.0)
+
+
+def acoustic_spectrum(signal: np.ndarray, sample_rate: int, max_hz: float) -> list[dict[str, float]]:
+    """Espectro de sonido de 0 a max_hz reducido para la gráfica (0 a 1)."""
+
+    signal = signal - np.mean(signal)
+    nfft = 1 << int(np.ceil(np.log2(max(len(signal), 2))))
+    spectrum = np.abs(np.fft.rfft(signal * np.hanning(len(signal)), n=nfft))
+    freqs = np.fft.rfftfreq(nfft, d=1.0 / sample_rate)
+    band = freqs <= max_hz
+    freqs, spectrum = freqs[band], spectrum[band]
+    if spectrum.size == 0:
+        return []
+    # Sin los primeros Hz (corriente directa y movimiento del celular)
+    spectrum = np.where(freqs < ACOUSTIC_F_MIN_HZ / 2, 0.0, spectrum)
+    groups = np.array_split(np.arange(len(freqs)), min(SPECTRUM_CHART_POINTS, len(freqs)))
+    top = float(np.max(spectrum)) or 1.0
+    points = []
+    for group in groups:
+        if len(group) == 0:
+            continue
+        i = group[int(np.argmax(spectrum[group]))]
+        points.append({"hz": round(float(freqs[i]), 2), "amp": round(float(spectrum[i]) / top, 4)})
+    return points
+
+
 def find_acoustic_peaks(signal: np.ndarray, sample_rate: int) -> list[float]:
     """Los 11 picos más prominentes entre 10 y 700 Hz (Hann, nfft 2^20)."""
     signal = signal - np.mean(signal)
@@ -166,7 +204,10 @@ def analyze_audio(audio_b64: str, sample_rate: int) -> dict:
     signal = decode_pcm16(audio_b64, sample_rate)
     peaks = find_acoustic_peaks(signal, sample_rate)
     f0, count = find_fundamental(peaks)
+    max_hz = chart_max_hz(f0)
     return {
+        "acoustic_spectrum": acoustic_spectrum(signal, sample_rate, max_hz),
+        "acoustic_spectrum_max_hz": max_hz,
         "acoustic_hz": f0,
         "acoustic_harmonics": count if f0 is not None else 0,
         "acoustic_peaks_hz": [round(p, 2) for p in peaks],

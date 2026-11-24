@@ -25,7 +25,7 @@ from .acoustic import analyze_audio
 MIN_SAMPLES = 8
 MAX_SAMPLES = 10000
 MIN_DURATION_S = 0.5
-MAX_DURATION_S = 15.0
+MAX_DURATION_S = 25.0
 
 # Umbrales del semáforo INAHER (Sección 7.4)
 RMS_LEVEL_LOW_MAX = 0.5
@@ -38,6 +38,17 @@ PLACA_MIN_REL_POWER = 0.10
 
 # Separación mínima entre dos golpes contados
 IMPACT_MIN_GAP_S = 0.2
+
+# ¿Se movió el celular? Movimiento lento (menos de 1 Hz) mayor a esto. La
+# máquina vibra arriba de 2 Hz y casi no pasa este filtro; tomar, deslizar o
+# inclinar el celular sí. En máquinas de golpe se compara contra el pico.
+MOVED_CUTOFF_HZ = 1.0
+MOVED_DRIFT_MS2 = 1.2
+MOVED_IMPACT_RATIO = 0.2
+
+# Puntos de las gráficas del reporte
+SPECTRUM_POINTS = 160
+WAVEFORM_POINTS = 500
 
 
 def _parabolic_interpolation(
@@ -56,6 +67,34 @@ def _parabolic_interpolation(
             df = float(freqs[1] - freqs[0])
             return float(freqs[peak_idx] + delta * df)
     return float(freqs[peak_idx])
+
+
+def _event_peak_time(mag: np.ndarray, t: np.ndarray, start: int, end: int) -> float:
+    """Momento del pico de un golpe (entre su primera y última muestra)."""
+
+    segment = mag[start:end + 1]
+    return float(t[start + int(np.argmax(segment))])
+
+
+def _waveform(signal: np.ndarray, t_uniform: np.ndarray) -> list[list[float]]:
+    """La señal de la medición reducida a pocos puntos para la gráfica.
+
+    Cada tramo conserva su valor más grande (con signo) para que los golpes
+    no se pierdan al reducir.
+    """
+
+    if len(signal) == 0:
+        return []
+    t = t_uniform - t_uniform[0]
+    buckets = np.array_split(np.arange(len(signal)), min(WAVEFORM_POINTS, len(signal)))
+    scale = float(np.max(np.abs(signal))) or 1.0
+    points = []
+    for bucket in buckets:
+        if len(bucket) == 0:
+            continue
+        i = bucket[int(np.argmax(np.abs(signal[bucket])))]
+        points.append([round(float(t[i]), 3), round(float(signal[i]) / scale, 4)])
+    return points
 
 
 def process_vibration_samples(
@@ -167,14 +206,38 @@ def process_vibration_samples(
     # Golpes en la medición: eventos separados (>= 0.2 s) que pasan de la
     # mitad del pico y de 3x el RMS. Solo se cuentan si hubo golpes.
     impact_count = 0
+    impact_times_s: list[float] = []
+    t_eval = t_uniform[valid_slice] - t_uniform[0]
     if impacts and len(mag_eval) > 0:
         threshold = max(3.0 * rms_ms2, 0.5 * peak_ms2)
         min_gap = max(1, int(round(IMPACT_MIN_GAP_S * fs)))
         last_index = -min_gap - 1
+        event_start = None
         for index in np.flatnonzero(mag_eval > threshold):
+            index = int(index)
             if index - last_index > min_gap:
+                if event_start is not None:
+                    impact_times_s.append(_event_peak_time(mag_eval, t_eval, event_start, last_index))
                 impact_count += 1
-            last_index = int(index)
+                event_start = index
+            last_index = index
+        if event_start is not None:
+            impact_times_s.append(_event_peak_time(mag_eval, t_eval, event_start, last_index))
+
+    # ¿Se movió el celular? Movimiento lento en los tres ejes
+    moved_drift = 0.0
+    if len(x_d) > 15 and fs > 2.5 * MOVED_CUTOFF_HZ:
+        b_lp, a_lp = scipy.signal.butter(2, MOVED_CUTOFF_HZ, btype="lowpass", fs=fs)
+        # Recorrido de ida y vuelta del movimiento lento en cada eje
+        ranges = []
+        for axis in (x_d, y_d, z_d):
+            slow = scipy.signal.filtfilt(b_lp, a_lp, axis)[valid_slice]
+            ranges.append(float(np.ptp(slow)) if len(slow) else 0.0)
+        moved_drift = float(np.sqrt(sum(r * r for r in ranges)))
+    moved_limit = MOVED_DRIFT_MS2
+    if impacts:
+        moved_limit = max(moved_limit, MOVED_IMPACT_RATIO * peak_ms2)
+    moved = moved_drift > moved_limit
 
     # 7.4: Semáforo
     if rms_ms2 < RMS_LEVEL_LOW_MAX:
@@ -271,9 +334,13 @@ def process_vibration_samples(
     acoustic_hz: float | None = None
     acoustic_harmonics = 0
     acoustic_stable: bool | None = None
+    acoustic_chart: list[dict[str, float]] = []
+    acoustic_chart_max_hz = 0.0
     if audio_pcm16 and audio_sample_rate:
         acoustic = analyze_audio(audio_pcm16, int(audio_sample_rate))
         acoustic_stable = acoustic["acoustic_stable"]
+        acoustic_chart = acoustic["acoustic_spectrum"]
+        acoustic_chart_max_hz = acoustic["acoustic_spectrum_max_hz"]
         if acoustic["acoustic_hz"] is not None:
             acoustic_hz = round(acoustic["acoustic_hz"], 1)
             acoustic_harmonics = acoustic["acoustic_harmonics"]
@@ -352,8 +419,8 @@ def process_vibration_samples(
         else None
     )
 
-    # Espectro simplificado (64 puntos) para renderizado ligero en cliente
-    spectrum_max_points = 64
+    # Espectro simplificado para la pantalla y la gráfica del reporte
+    spectrum_max_points = SPECTRUM_POINTS
     nyquist_mask = (freqs >= 0.0) & (freqs <= 0.5 * fs)
     freqs_sub = freqs[nyquist_mask]
     psd_sub = psd[nyquist_mask]
@@ -399,6 +466,10 @@ def process_vibration_samples(
         "crest": round(crest, 2),
         "impacts": impacts,
         "impact_count": impact_count,
+        "impact_times_s": [round(t, 3) for t in impact_times_s],
+        "waveform": _waveform(spectral_signal, t_uniform),
+        "moved": moved,
+        "moved_drift_ms2": round(moved_drift, 3),
         "level": level,
         "dominant_hz": dominant_hz,
         "dominant_rpm": dominant_rpm,
@@ -427,6 +498,8 @@ def process_vibration_samples(
         ),
         "acoustic_harmonics": acoustic_harmonics,
         "acoustic_stable": acoustic_stable,
+        "acoustic_spectrum": acoustic_chart,
+        "acoustic_spectrum_max_hz": acoustic_chart_max_hz,
         "acoustic_used": bool(audio_pcm16 and audio_sample_rate),
         "velocity_rms_mms": 0.0,
         "velocity_peak_mms": 0.0,

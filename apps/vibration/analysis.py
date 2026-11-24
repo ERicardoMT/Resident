@@ -51,11 +51,11 @@ def analyze_samples(
     result["guided"] = outcome
 
     # La frecuencia que se guarda y se imprime es la del resultado guiado:
-    # solo cuenta si quedó confirmada o medida con el acelerómetro.
+    # solo cuenta la medida con el celular (resultado verde).
     if outcome["step"] == "result":
         hz = (
             outcome["frequency_hz"]
-            if outcome["status"] in ("confirmed", "accel")
+            if outcome["status"] == "measured"
             else None
         )
         result["dominant_hz"] = hz

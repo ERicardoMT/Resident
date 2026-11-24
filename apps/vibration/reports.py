@@ -1,969 +1,403 @@
+"""Reporte PDF del cliente (diseño final del 24 de noviembre de 2026).
+
+Solo hay PDF con resultado verde («Medida con el celular»). La gráfica sigue
+al dato, no a la opción:
+
+- El acelerómetro detectó la frecuencia: picos de frecuencia hasta donde
+  alcanza el teléfono, con un punto en el pico.
+- El micrófono comprobó las rpm: picos de sonido, con un punto en la
+  frecuencia y en cada múltiplo.
+- Se contaron golpes: los 20 segundos de la medición, con un punto en cada
+  golpe.
+"""
+
 from __future__ import annotations
 
+import math
 from io import BytesIO
 from typing import Any
 
-from django.contrib.staticfiles import finders
 from django.utils import timezone
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
-from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
-from .guided import STATUS_LABELS
+from .guided import STATUS_LABELS  # noqa: F401  (lo usa el tablero)
 
+NAVY = colors.HexColor("#0B2D4F")
+TITLE = colors.HexColor("#17385E")
+KICKER = colors.HexColor("#1D7FA8")
+MUTED = colors.HexColor("#5F7184")
+LINE = colors.HexColor("#DDE5EC")
+BOX = colors.HexColor("#F3F4F8")
+BOX_LINE = colors.HexColor("#E1E5EC")
+CURVE = colors.HexColor("#1B5E95")
+CURVE_FILL = colors.HexColor("#DCEBF5")
+DOT = colors.HexColor("#1F5B3A")
+NEXT_BOX = colors.HexColor("#E7F0F9")
+NEXT_LINE = colors.HexColor("#B9D2E8")
+HEADER_SUB = colors.HexColor("#C9D6E3")
 
-PRIMARY = colors.HexColor("#063B68")
-PRIMARY_DARK = colors.HexColor("#031C33")
-ACCENT = colors.HexColor("#18A6D9")
-TEXT = colors.HexColor("#102F49")
-MUTED = colors.HexColor("#64798B")
-LINE = colors.HexColor("#D8E3EB")
-SURFACE = colors.HexColor("#F6F9FB")
-SPECTRUM_BAR = colors.HexColor("#8BA9BD")
-
-# Colores de las etiquetas de la medición guiada
-STATUS_COLORS = {
-    "confirmed": colors.HexColor("#277445"),
-    "accel": colors.HexColor("#277445"),
-    "impact": colors.HexColor("#0A568F"),
-    "pending": colors.HexColor("#855C1A"),
+SENSOR_NAMES = {
+    "accelerometer": "Acelerómetro",
+    "microphone": "Micrófono",
 }
 
-
-def _format_number(
-    value: Any,
-    decimals: int = 2,
-) -> str:
-    try:
-        number = float(value)
-    except (
-        TypeError,
-        ValueError,
-    ):
-        return "—"
-
-    return f"{number:.{decimals}f}"
-
-
-def _draw_logo(
-    pdf: canvas.Canvas,
-    x: float,
-    y: float,
-    max_width: float,
-    max_height: float,
-) -> None:
-    """
-    Dibuja el logo local de INAHER si está disponible.
-    """
-
-    logo_path = finders.find(
-    "img/inaher-logo.png"
+FOOTER = (
+    "Medición orientativa con el sensor del teléfono. "
+    "No sustituye una medición con instrumento."
 )
 
-    if not logo_path:
-        return
 
-    try:
-        image = ImageReader(
-            str(logo_path)
-        )
+def _spaced(pdf: canvas.Canvas, x: float, y: float, text: str, size: float, spacing: float) -> None:
+    """Texto con espacio entre letras (los títulos en mayúsculas del diseño)."""
 
-        image_width, image_height = (
-            image.getSize()
-        )
-
-        scale = min(
-            max_width / image_width,
-            max_height / image_height,
-        )
-
-        width = image_width * scale
-        height = image_height * scale
-
-        pdf.drawImage(
-            image,
-            x,
-            y,
-            width=width,
-            height=height,
-            mask="auto",
-        )
-
-    except Exception:
-        # El reporte debe seguir funcionando
-        # aunque el logo no pudiera cargarse.
-        return
+    obj = pdf.beginText(x, y)
+    obj.setFont("Helvetica-Bold", size)
+    obj.setCharSpace(spacing)
+    obj.textOut(text)
+    obj.setCharSpace(0)
+    pdf.drawText(obj)
 
 
-def _draw_metric_card(
-    pdf: canvas.Canvas,
-    *,
-    x: float,
-    y: float,
-    width: float,
-    height: float,
-    label: str,
-    value: str,
-) -> None:
-    pdf.setFillColor(SURFACE)
-    pdf.setStrokeColor(LINE)
-
-    pdf.roundRect(
-        x,
-        y,
-        width,
-        height,
-        8,
-        fill=1,
-        stroke=1,
-    )
-
-    pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica-Bold",
-        8,
-    )
-
-    pdf.drawString(
-        x + 12,
-        y + height - 14,
-        label.upper(),
-    )
-
-    pdf.setFillColor(PRIMARY)
-    pdf.setFont(
-        "Helvetica-Bold",
-        14,
-    )
-
-    pdf.drawString(
-        x + 12,
-        y + 9,
-        value,
-    )
+def _round_box(pdf, x, y, w, h, fill, stroke=None, radius=10):
+    pdf.setFillColor(fill)
+    if stroke is not None:
+        pdf.setStrokeColor(stroke)
+        pdf.setLineWidth(0.8)
+    pdf.roundRect(x, y, w, h, radius, fill=1, stroke=1 if stroke is not None else 0)
 
 
-def _draw_spectrum(
-    pdf: canvas.Canvas,
-    analysis: dict[str, Any],
-    *,
-    x: float,
-    y: float,
-    width: float,
-    height: float,
-) -> None:
-    spectrum = analysis.get(
-        "spectrum",
-        [],
-    )
+def _nice_step(span: float, target: int = 5) -> float:
+    raw = span / target
+    power = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    for step in (1, 2, 5, 10):
+        if raw <= step * power:
+            return step * power
+    return 10 * power
 
-    pdf.setFillColor(TEXT)
-    pdf.setFont(
-        "Helvetica-Bold",
-        11,
-    )
 
-    pdf.drawString(
-        x,
-        y + height + 17,
-        "Espectro FFT normalizado",
-    )
+def _axis_label(value: float, unit: str) -> str:
+    if abs(value - round(value)) < 1e-6:
+        return f"{int(round(value))} {unit}"
+    return f"{value:.1f} {unit}"
 
-    pdf.setFillColor(SURFACE)
-    pdf.setStrokeColor(LINE)
 
-    pdf.roundRect(
-        x,
-        y,
-        width,
-        height,
-        8,
-        fill=1,
-        stroke=1,
-    )
+# =========================================================
+# Gráficas
+# =========================================================
+class _Plot:
+    """Área de una gráfica con eje x, cuadrícula vertical y título del eje y."""
 
-    if not spectrum:
+    def __init__(self, pdf, x, y, w, h, x_max, unit, y_title, ticks=None):
+        self.pdf, self.x, self.y, self.w, self.h = pdf, x, y, w, h
+        self.x_max = x_max or 1.0
+        self.unit = unit
+        self.ticks = ticks
+        self.y_title = y_title
+
+    def px(self, value: float) -> float:
+        return self.x + self.w * max(0.0, min(1.0, value / self.x_max))
+
+    def py(self, amp: float) -> float:
+        return self.y + self.h * max(0.0, min(1.0, amp))
+
+    def frame(self) -> None:
+        pdf = self.pdf
+        ticks = self.ticks
+        if ticks is None:
+            step = _nice_step(self.x_max)
+            ticks = [i * step for i in range(int(self.x_max / step) + 1)]
+            if self.x_max - ticks[-1] > step * 0.35:
+                ticks.append(self.x_max)
+
+        pdf.setStrokeColor(LINE)
+        pdf.setLineWidth(0.6)
+        for tick in ticks:
+            pdf.line(self.px(tick), self.y, self.px(tick), self.y + self.h)
+
+        pdf.setStrokeColor(colors.HexColor("#9AA9B8"))
+        pdf.setLineWidth(0.9)
+        pdf.line(self.x, self.y, self.x + self.w, self.y)
+        pdf.line(self.x, self.y, self.x, self.y + self.h)
+
         pdf.setFillColor(MUTED)
-        pdf.setFont(
-            "Helvetica",
-            9,
-        )
+        pdf.setFont("Helvetica-Bold", 7.5)
+        for tick in ticks:
+            pdf.drawCentredString(self.px(tick), self.y - 11, _axis_label(tick, self.unit))
 
-        pdf.drawCentredString(
-            x + width / 2,
-            y + height / 2,
-            "Sin datos de espectro",
-        )
+        pdf.saveState()
+        pdf.translate(self.x - 9, self.y + self.h / 2)
+        pdf.rotate(90)
+        pdf.setFont("Helvetica-Bold", 7)
+        pdf.drawCentredString(0, 0, self.y_title)
+        pdf.restoreState()
 
-        return
+    def curve(self, points: list[tuple[float, float]], *, baseline: float = 0.0, fill: bool = True) -> None:
+        pdf = self.pdf
+        if len(points) < 2:
+            return
+        if fill:
+            path = pdf.beginPath()
+            path.moveTo(self.px(points[0][0]), self.py(baseline))
+            for xv, yv in points:
+                path.lineTo(self.px(xv), self.py(yv))
+            path.lineTo(self.px(points[-1][0]), self.py(baseline))
+            path.close()
+            pdf.setFillColor(CURVE_FILL)
+            pdf.drawPath(path, fill=1, stroke=0)
+        path = pdf.beginPath()
+        path.moveTo(self.px(points[0][0]), self.py(points[0][1]))
+        for xv, yv in points[1:]:
+            path.lineTo(self.px(xv), self.py(yv))
+        pdf.setStrokeColor(CURVE)
+        pdf.setLineWidth(1.1)
+        pdf.drawPath(path, fill=0, stroke=1)
 
-    chart_left = x + 18
-    chart_right = x + width - 18
-    chart_bottom = y + 23
-    chart_top = y + height - 18
-
-    chart_width = (
-        chart_right
-        - chart_left
-    )
-
-    chart_height = (
-        chart_top
-        - chart_bottom
-    )
-
-    # dominant_hz es None cuando la frecuencia no es clara (Sección 7.2)
-    raw_dominant_hz = analysis.get(
-        "dominant_hz"
-    )
-
-    dominant_hz = (
-        float(raw_dominant_hz)
-        if raw_dominant_hz is not None
-        else None
-    )
-
-    closest_index = (
-        min(
-            range(len(spectrum)),
-            key=lambda index: abs(
-                float(
-                    spectrum[index].get(
-                        "hz",
-                        0,
-                    )
-                )
-                - dominant_hz
-            ),
-        )
-        if dominant_hz is not None
-        else -1
-    )
-
-    gap = 1.5
-
-    bar_width = max(
-        1.0,
-        (
-            chart_width
-            - (
-                gap
-                * (
-                    len(spectrum)
-                    - 1
-                )
-            )
-        )
-        / len(spectrum),
-    )
-
-    pdf.setStrokeColor(LINE)
-
-    pdf.line(
-        chart_left,
-        chart_bottom,
-        chart_right,
-        chart_bottom,
-    )
-
-    for index, point in enumerate(
-        spectrum
-    ):
-        amplitude = float(
-            point.get(
-                "amp",
-                0,
-            )
-        )
-
-        amplitude = max(
-            0,
-            min(
-                amplitude,
-                1,
-            ),
-        )
-
-        bar_height = max(
-            1,
-            amplitude
-            * chart_height,
-        )
-
-        bar_x = (
-            chart_left
-            + (
-                index
-                * (
-                    bar_width
-                    + gap
-                )
-            )
-        )
-
-        if index == closest_index:
-            pdf.setFillColor(
-                ACCENT
-            )
-        else:
-            pdf.setFillColor(
-                SPECTRUM_BAR
-            )
-
-        pdf.rect(
-            bar_x,
-            chart_bottom,
-            bar_width,
-            bar_height,
-            fill=1,
-            stroke=0,
-        )
-
-    min_hz = float(
-        spectrum[0].get(
-            "hz",
-            0,
-        )
-    )
-
-    max_hz = float(
-        spectrum[-1].get(
-            "hz",
-            0,
-        )
-    )
-
-    pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica",
-        7,
-    )
-
-    pdf.drawString(
-        chart_left,
-        y + 8,
-        f"{min_hz:.1f} Hz",
-    )
-
-    pdf.drawRightString(
-        chart_right,
-        y + 8,
-        f"{max_hz:.1f} Hz",
-    )
-
-    pdf.setFillColor(ACCENT)
-    pdf.setFont(
-        "Helvetica-Bold",
-        8,
-    )
-
-    pdf.drawCentredString(
-        x + width / 2,
-        y + 8,
-        (
-            "Dominante: "
-            f"{dominant_hz:.2f} Hz"
-            if dominant_hz is not None
-            else "Dominante: no clara"
-        ),
-    )
-
-
-def _draw_guided_block(
-    pdf: canvas.Canvas,
-    guided: dict[str, Any],
-    *,
-    x: float,
-    top: float,
-    width: float,
-    floor: float,
-) -> None:
-    """Respuestas del cliente, etiqueta y «cómo la comprobamos»."""
-
-    status = guided.get("status", "pending")
-    label = STATUS_LABELS.get(status, "Por confirmar")
-
-    pdf.setFillColor(TEXT)
-    pdf.setFont("Helvetica-Bold", 10)
-    pdf.drawString(x, top, "Medición guiada")
-
-    pdf.setFillColor(STATUS_COLORS.get(status, MUTED))
-    pdf.drawRightString(x + width, top, label)
-
-    if guided.get("frequency_hz"):
-        frequency = (
-            f"{guided['frequency_hz']:.1f} Hz · "
-            f"{int(guided.get('frequency_rpm') or 0):,} rpm"
-        )
-        if guided.get("frequency_caption"):
-            frequency += " · " + guided["frequency_caption"]
-    else:
-        frequency = guided.get("frequency_caption") or "Sin frecuencia"
-
-    rows = [
-        ("Respuestas del cliente: ", guided.get("answers_text", "")),
-        ("Frecuencia de la máquina: ", frequency),
-    ]
-    rows += [
-        ((line.get("label") or "") + " " if line.get("label") else "", line.get("text", ""))
-        for line in guided.get("lines", [])
-    ]
-
-    y = top - 13
-    for bold, text in rows:
-        wrapped = simpleSplit(bold + text, "Helvetica", 8, width)
-        for index, part in enumerate(wrapped):
-            if y < floor:
-                return
-            pdf.setFillColor(MUTED)
-            if index == 0 and bold and part.startswith(bold):
-                pdf.setFont("Helvetica-Bold", 8)
-                pdf.setFillColor(TEXT)
-                pdf.drawString(x, y, bold)
-                pdf.setFont("Helvetica", 8)
-                pdf.setFillColor(MUTED)
-                pdf.drawString(
-                    x + pdf.stringWidth(bold, "Helvetica-Bold", 8),
-                    y,
-                    part[len(bold):],
-                )
+    def dot(self, xv: float, yv: float, radius: float = 2.6, label: str = "", label_left: bool = False) -> None:
+        pdf = self.pdf
+        cx, cy = self.px(xv), self.py(yv) + radius + 2
+        pdf.setFillColor(DOT)
+        pdf.circle(cx, cy, radius, fill=1, stroke=0)
+        if label:
+            pdf.setFont("Helvetica-Bold", 8)
+            if label_left:
+                pdf.drawRightString(cx - radius - 3, cy - 3, label)
             else:
-                pdf.setFont("Helvetica", 8)
-                pdf.drawString(x, y, part)
-            y -= 10.5
+                pdf.drawString(cx + radius + 3, cy - 3, label)
 
 
+def _peak_near(points: list[tuple[float, float]], target: float, window: float) -> tuple[float, float]:
+    near = [p for p in points if abs(p[0] - target) <= window]
+    if not near:
+        return target, 0.0
+    return max(near, key=lambda p: p[1])
+
+
+def _draw_accelerometer_chart(pdf, plot_box, analysis, hz) -> None:
+    x_max = float(analysis.get("f_max_hz") or 0) or max(
+        (p["hz"] for p in analysis.get("spectrum") or []), default=30.0
+    )
+    points = [
+        (float(p["hz"]), float(p["amp"]))
+        for p in analysis.get("spectrum") or []
+        if p["hz"] <= x_max
+    ]
+    top = max((a for _, a in points), default=1.0) or 1.0
+    points = [(f, 0.92 * a / top) for f, a in points]
+
+    step = 5.0 if x_max > 12 else 2.0
+    ticks = [i * step for i in range(int(x_max / step) + 1)]
+    if x_max - ticks[-1] > step * 0.25:
+        ticks.append(float(int(x_max)))
+
+    plot = _Plot(pdf, *plot_box, x_max=x_max, unit="Hz", y_title="Amplitud", ticks=ticks)
+    plot.frame()
+    plot.curve(points)
+    peak_x, peak_y = _peak_near(points, hz, max(0.6, hz * 0.05))
+    plot.dot(hz, peak_y, radius=3.2, label=f"{hz:.1f} Hz")
+
+
+def _draw_microphone_chart(pdf, plot_box, analysis, hz) -> None:
+    x_max = float(analysis.get("acoustic_spectrum_max_hz") or 250.0)
+    points = [
+        (float(p["hz"]), float(p["amp"]))
+        for p in analysis.get("acoustic_spectrum") or []
+        if p["hz"] <= x_max
+    ]
+    top = max((a for _, a in points), default=1.0) or 1.0
+    points = [(f, 0.9 * a / top) for f, a in points]
+
+    step = 50.0 if x_max > 150 else 25.0
+    ticks = [i * step for i in range(int(x_max / step) + 1)]
+
+    plot = _Plot(pdf, *plot_box, x_max=x_max, unit="Hz", y_title="Nivel de sonido", ticks=ticks)
+    plot.frame()
+    plot.curve(points)
+
+    window = max(1.0, hz * 0.04)
+    k = 1
+    while k * hz <= x_max * 0.98:
+        _, peak_y = _peak_near(points, k * hz, window)
+        if k == 1:
+            plot.dot(hz, peak_y, radius=3.4, label=f"{hz:.1f} Hz", label_left=True)
+        elif peak_y > 0.05:
+            plot.dot(k * hz, peak_y, radius=2.4)
+        k += 1
+
+
+def _draw_impact_chart(pdf, plot_box, analysis) -> None:
+    waveform = analysis.get("waveform") or []
+    duration = float(analysis.get("duration_s") or 0) or (waveform[-1][0] if waveform else 20.0)
+    x_max = float(max(5, round(duration / 5.0) * 5))
+    ticks = [i * 5.0 for i in range(int(x_max / 5) + 1)]
+
+    plot = _Plot(pdf, *plot_box, x_max=x_max, unit="s", y_title="Amplitud", ticks=ticks)
+    plot.frame()
+
+    # La señal va centrada: 0 a la mitad de la altura
+    points = [(float(t), 0.46 + 0.42 * float(v)) for t, v in waveform]
+    plot.curve(points, fill=False)
+
+    pdf.setFillColor(DOT)
+    for t in analysis.get("impact_times_s") or []:
+        pdf.circle(plot.px(float(t)), plot.y + plot.h + 6, 2.6, fill=1, stroke=0)
+
+
+# =========================================================
+# Reporte
+# =========================================================
 def build_measurement_pdf(
     analysis: dict[str, Any],
     *,
     selected_unit: str = "acceleration",
     folio: str = "",
 ) -> BytesIO:
-    """
-    Genera el reporte PDF de una medición vibratoria.
-    """
+    """Reporte de medición del cliente (una hoja)."""
+
+    guided = analysis.get("guided") or {}
+    answers_rows = guided.get("answers_rows") or []
+    sensor = guided.get("sensor") or "accelerometer"
+    chart = guided.get("chart") or sensor
+    hz = guided.get("frequency_hz") or analysis.get("dominant_hz")
+    value_text = guided.get("value_text") or (
+        f"{hz:.1f} Hz · {int(round(hz * 60)):,} rpm" if hz else "Sin frecuencia"
+    )
 
     buffer = BytesIO()
+    page_w, page_h = LETTER
+    pdf = canvas.Canvas(buffer, pagesize=LETTER, pageCompression=1)
+    pdf.setTitle("Reporte de medición SMAV INAHER")
 
-    page_width, page_height = (
-        LETTER
-    )
+    margin = 50
+    width = page_w - 2 * margin
 
-    pdf = canvas.Canvas(
-        buffer,
-        pagesize=LETTER,
-        pageCompression=1,
-    )
+    # ---- Encabezado ----
+    header_h = 78
+    pdf.setFillColor(NAVY)
+    pdf.rect(0, page_h - header_h, page_w, header_h, fill=1, stroke=0)
 
-    pdf.setTitle(
-        "Reporte de medición vibratoria SMAV INAHER"
-    )
+    pdf.setFillColor(colors.white)
+    pdf.setFont("Helvetica-Bold", 20)
+    pdf.drawString(margin, page_h - 36, "Reporte de medición")
 
-    margin = 38
-    header_height = 108
+    now = timezone.localtime()
+    pdf.setFillColor(HEADER_SUB)
+    pdf.setFont("Helvetica", 9.5)
+    sub = f"Folio {folio} · {now:%d/%m/%Y} · {now:%H:%M}" if folio else f"{now:%d/%m/%Y} · {now:%H:%M}"
+    pdf.drawString(margin, page_h - 54, sub)
 
-    # =====================================================
-    # Encabezado
-    # =====================================================
+    pdf.setFillColor(colors.white)
+    brand = "INAHER"
+    text = pdf.beginText()
+    text.setFont("Helvetica-Bold", 13)
+    text.setCharSpace(2.2)
+    brand_w = pdf.stringWidth(brand, "Helvetica-Bold", 13) + 2.2 * len(brand)
+    text.setTextOrigin(page_w - margin - brand_w - 6, page_h - 44)
+    text.textOut(brand)
+    text.setCharSpace(0)
+    pdf.drawText(text)
+    pdf.setFont("Helvetica-Bold", 7)
+    pdf.drawString(page_w - margin - 5, page_h - 38, "®")
 
-    pdf.setFillColor(
-        PRIMARY_DARK
-    )
+    y = page_h - header_h - 34
 
-    pdf.rect(
-        0,
-        page_height - header_height,
-        page_width,
-        header_height,
-        fill=1,
-        stroke=0,
-    )
-
-    _draw_logo(
-        pdf,
-        margin + 10,
-        page_height - 70,
-        105,
-        28,
-    )
-
-    pdf.setFillColor(
-        colors.white
-    )
-
-    pdf.setFont(
-        "Helvetica-Bold",
-        18,
-    )
-
-    pdf.drawString(
-        185,
-        page_height - 47,
-        "Reporte de medición vibratoria",
-    )
-
-    pdf.setFont(
-        "Helvetica",
-        9,
-    )
-
-    pdf.setFillColor(
-        colors.HexColor(
-            "#D8ECF7"
-        )
-    )
-
-    pdf.drawString(
-        185,
-        page_height - 65,
-        "SMAV · Sistema de Medición y Análisis Vibratorio",
-    )
-
-    generated_at = (
-        timezone.localtime()
-    )
-
-    pdf.drawString(
-        185,
-        page_height - 82,
-        generated_at.strftime(
-            "%d/%m/%Y  %H:%M:%S"
-        ),
-    )
-
-    if folio:
-        pdf.setFont(
-            "Helvetica-Bold",
-            8,
-        )
-
-        pdf.drawString(
-            185,
-            page_height - 96,
-            f"Folio: {folio}",
-        )
-
-    # =====================================================
-    # Información de medición
-    # =====================================================
-
-    current_y = (
-        page_height
-        - header_height
-        - 30
-    )
-
-    pdf.setFillColor(TEXT)
-    pdf.setFont(
-        "Helvetica-Bold",
-        13,
-    )
-
-    pdf.drawString(
-        margin,
-        current_y,
-        "Resultados de la medición",
-    )
-
-    current_y -= 16
-
-    selected_label = (
-        "Velocidad vibratoria"
-        if selected_unit
-        == "velocity"
-        else "Aceleración vibratoria"
-    )
-
-    pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica",
-        8.5,
-    )
-
-    pdf.drawString(
-        margin,
-        current_y,
-        (
-            "Unidad seleccionada en la interfaz: "
-            + selected_label
-        ),
-    )
-
-    current_y -= 69
-
-    # Tarjetas más bajas para dejar lugar a la medición guiada
-    gap = 8
-
-    card_width = (
-        page_width
-        - (
-            margin
-            * 2
-        )
-        - gap
-    ) / 2
-
-    card_height = 42
-
-    metrics = [
-        (
-            "Frecuencia dominante",
-            (
-                _format_number(
-                    analysis.get(
-                        "dominant_hz"
-                    ),
-                    2,
-                )
-                + " Hz"
-            ),
-        ),
-        (
-            "RPM estimadas",
-            _format_number(
-                analysis.get(
-                    "rpm"
-                ),
-                0,
-            ),
-        ),
-        (
-            "Frecuencia de muestreo",
-            (
-                _format_number(
-                    analysis.get(
-                        "sample_rate_hz"
-                    ),
-                    1,
-                )
-                + " Hz"
-            ),
-        ),
-        (
-            "Duración de ventana",
-            (
-                _format_number(
-                    analysis.get(
-                        "duration_s"
-                    ),
-                    2,
-                )
-                + " s"
-            ),
-        ),
-        (
-            "RMS aceleración",
-            (
-                _format_number(
-                    analysis.get(
-                        "rms_ms2"
-                    ),
-                    4,
-                )
-                + " m/s²"
-            ),
-        ),
-        (
-            "Pico aceleración",
-            (
-                _format_number(
-                    analysis.get(
-                        "peak_ms2"
-                    ),
-                    4,
-                )
-                + " m/s²"
-            ),
-        ),
-        (
-            # La velocidad en mm/s ya no se calcula (salía siempre 0):
-            # en su lugar van el nivel y el factor de cresta
-            "Nivel de vibración",
-            (
-                {
-                    "low": "Baja",
-                    "medium": "Media",
-                    "high": "Alta",
-                }.get(
-                    analysis.get("level"),
-                    "—",
-                )
-                + (
-                    f" · {int(analysis.get('impact_count') or 0)} golpes"
-                    if analysis.get("impact_count")
-                    else (
-                        " · con golpes"
-                        if analysis.get("impacts")
-                        else ""
-                    )
-                )
-            ),
-        ),
-        (
-            "Factor de cresta",
-            _format_number(
-                analysis.get(
-                    "crest"
-                ),
-                2,
-            ),
-        ),
-    ]
-
-    for index, (
-        label,
-        value,
-    ) in enumerate(metrics):
-        column = index % 2
-        row = index // 2
-
-        x = (
-            margin
-            + column
-            * (
-                card_width
-                + gap
-            )
-        )
-
-        y = (
-            current_y
-            - (
-                row
-                * (
-                    card_height
-                    + gap
-                )
-            )
-        )
-
-        _draw_metric_card(
-            pdf,
-            x=x,
-            y=y,
-            width=card_width,
-            height=card_height,
-            label=label,
-            value=value,
-        )
-
-    current_y -= (
-        4
-        * (
-            card_height
-            + gap
-        )
-    )
-
-    # =====================================================
-    # Datos adicionales
-    # =====================================================
-
-    pdf.setFillColor(TEXT)
-    pdf.setFont(
-        "Helvetica-Bold",
-        10,
-    )
-
-    pdf.drawString(
-        margin,
-        current_y + 4,
-        "Información de adquisición",
-    )
-
-    pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica",
-        8,
-    )
-
-    sample_count = int(
-        analysis.get(
-            "sample_count",
-            0,
-        )
-        or 0
-    )
-
-    pdf.drawString(
-        margin,
-        current_y - 11,
-        (
-            f"Muestras analizadas: "
-            f"{sample_count}"
-        ),
-    )
-
-    pdf.drawString(
-        margin + 170,
-        current_y - 11,
-        (
-            "RMS: "
-            + _format_number(
-                analysis.get(
-                    "rms_g"
-                ),
-                5,
-            )
-            + " g"
-        ),
-    )
-
-    pdf.drawString(
-        margin + 315,
-        current_y - 11,
-        (
-            "Pico: "
-            + _format_number(
-                analysis.get(
-                    "peak_g"
-                ),
-                5,
-            )
-            + " g"
-        ),
-    )
-
-    # Sección 7.5: resultado del micrófono, aparte del acelerómetro
-    # (solo si se grabó audio)
-    if analysis.get("acoustic_used"):
-        acoustic_hz = analysis.get("acoustic_hz")
-
-        if acoustic_hz is None:
-            acoustic_text = "no se identificó una frecuencia por sonido"
-        else:
-            acoustic_text = (
-                f"{float(acoustic_hz):.1f} Hz "
-                f"({int(analysis.get('acoustic_rpm') or 0):,} rpm) · "
-                f"{int(analysis.get('acoustic_harmonics') or 0)} armónicos"
-            )
-
-        pdf.drawString(
-            margin,
-            current_y - 23,
-            "Micrófono: " + acoustic_text,
-        )
-
-    # Aviso si la máquina rebasó el límite del acelerómetro
-    # (con medición guiada lo explica el bloque de abajo)
-    if analysis.get("accel_limit_exceeded") and not analysis.get("guided"):
-        pdf.setFillColor(colors.HexColor("#B3261E"))
-        pdf.drawString(
-            margin,
-            current_y - 35,
-            (
-                "Se sobrepasó el límite del acelerómetro ("
-                f"{int(analysis.get('accel_limit_hz') or 0)} Hz · "
-                f"{int(analysis.get('accel_limit_rpm') or 0):,} rpm): "
-                "su frecuencia puede no ser la real."
-            ),
-        )
+    # ---- Lo que indicaste ----
+    pdf.setFillColor(KICKER)
+    _spaced(pdf, margin, y, "LO QUE INDICASTE", 8.5, 1.2)
+    y -= 20
+    for label, value in answers_rows:
         pdf.setFillColor(MUTED)
+        pdf.setFont("Helvetica", 10.5)
+        pdf.drawString(margin, y, label)
+        pdf.setFillColor(TITLE)
+        pdf.setFont("Helvetica-Bold", 10.5)
+        pdf.drawString(margin + 135, y, value)
+        y -= 17
 
-    # =====================================================
-    # Medición guiada: respuestas del cliente y resultado
-    # =====================================================
+    # ---- Lo que midió tu celular ----
+    y -= 10
+    pdf.setFillColor(KICKER)
+    _spaced(pdf, margin, y, "LO QUE MIDIÓ TU CELULAR", 8.5, 1.2)
+    y -= 12
+    box_h = 62
+    _round_box(pdf, margin, y - box_h, width, box_h, BOX, BOX_LINE)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin + 16, y - 20, "Frecuencia medida")
+    pdf.setFillColor(TITLE)
+    pdf.setFont("Helvetica-Bold", 23)
+    pdf.drawString(margin + 16, y - 46, value_text)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Helvetica-Bold", 8.5)
+    pdf.drawRightString(margin + width - 16, y - 26, "Sensor")
+    pdf.setFillColor(TITLE)
+    pdf.setFont("Helvetica-Bold", 12)
+    pdf.drawRightString(margin + width - 16, y - 43, SENSOR_NAMES.get(sensor, "Acelerómetro"))
+    y -= box_h + 28
 
-    spectrum_y = 92
-    spectrum_height = 112
-    # Lo más bajo que puede llegar el texto antes del título del espectro
-    guided_floor = spectrum_y + spectrum_height + 32
-
-    guided = analysis.get("guided")
-
-    if guided and guided.get("step") == "result":
-        _draw_guided_block(
-            pdf,
-            guided,
-            x=margin,
-            top=current_y - 56,
-            width=page_width - 2 * margin,
-            floor=guided_floor,
+    # ---- Gráfica ----
+    if chart == "microphone":
+        title = f"GRÁFICA DE LA MEDICIÓN · MICRÓFONO · {hz:.1f} HZ Y SUS MÚLTIPLOS"
+        caption = (
+            "El punto grande es la frecuencia de tu máquina. Los demás picos "
+            "son sus múltiplos, que el micrófono oye mejor."
         )
+    elif chart == "impact":
+        hits = len(analysis.get("impact_times_s") or [])
+        seconds = int(round(float(analysis.get("duration_s") or 20)))
+        title = f"GRÁFICA DE LA MEDICIÓN · ACELERÓMETRO · {hits} GOLPES EN {seconds} SEGUNDOS"
+        caption = f"Cada punto es un golpe contado en los {seconds} segundos."
+    else:
+        title = "GRÁFICA DE LA MEDICIÓN · ACELERÓMETRO"
+        caption = "El punto marca la frecuencia que detectó el acelerómetro."
 
-    # =====================================================
-    # Espectro FFT
-    # =====================================================
+    pdf.setFillColor(KICKER)
+    _spaced(pdf, margin, y, title, 8.5, 1.0)
+    y -= 22
+    plot_h = 120
+    plot_box = (margin + 18, y - plot_h, width - 22, plot_h - 12)
 
-    _draw_spectrum(
-        pdf,
-        analysis,
-        x=margin,
-        y=spectrum_y,
-        width=(
-            page_width
-            - 2
-            * margin
-        ),
-        height=spectrum_height,
-    )
+    if chart == "microphone" and hz:
+        _draw_microphone_chart(pdf, plot_box, analysis, hz)
+    elif chart == "impact":
+        _draw_impact_chart(pdf, plot_box, analysis)
+    elif hz:
+        _draw_accelerometer_chart(pdf, plot_box, analysis, hz)
 
-    # =====================================================
-    # Aviso y pie
-    # =====================================================
-
+    y -= plot_h + 34
     pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica",
-        7,
-    )
+    pdf.setFont("Helvetica", 9.5)
+    for line in simpleSplit(caption, "Helvetica", 9.5, width):
+        pdf.drawString(margin, y, line)
+        y -= 13
 
+    # ---- Siguiente paso ----
+    y -= 14
+    next_h = 50
+    _round_box(pdf, margin, y - next_h, width, next_h, NEXT_BOX, NEXT_LINE)
+    pdf.setFillColor(KICKER)
+    _spaced(pdf, margin + 16, y - 19, "SIGUIENTE PASO", 8.5, 1.2)
+    pdf.setFillColor(TITLE)
+    pdf.setFont("Helvetica-Bold", 11.5)
     pdf.drawString(
-        margin,
-        59,
-        (
-            "Resultado orientativo basado en los datos "
-            "capturados por el sensor del dispositivo."
-        ),
+        margin + 16,
+        y - 37,
+        "Envía este folio a INAHER para que un ingeniero revise tu caso.",
     )
+    y -= next_h + 24
 
-    pdf.drawString(
-        margin,
-        48,
-        (
-            "No sustituye una evaluación instrumental "
-            "certificada ni asesoría de ingeniería."
-        ),
-    )
-
+    # ---- Pie ----
     pdf.setStrokeColor(LINE)
-
-    pdf.line(
-        margin,
-        37,
-        page_width - margin,
-        37,
-    )
-
-    pdf.setFillColor(PRIMARY)
-    pdf.setFont(
-        "Helvetica-Bold",
-        7.5,
-    )
-
-    pdf.drawString(
-        margin,
-        24,
-        "INAHER · SMAV",
-    )
-
+    pdf.setLineWidth(0.8)
+    pdf.line(margin, y, margin + width, y)
     pdf.setFillColor(MUTED)
-    pdf.setFont(
-        "Helvetica",
-        7.5,
-    )
-
-    pdf.drawRightString(
-        page_width - margin,
-        24,
-        "Reporte generado automáticamente",
-    )
+    pdf.setFont("Helvetica", 8.5)
+    pdf.drawString(margin, y - 16, FOOTER)
 
     pdf.showPage()
     pdf.save()
-
     buffer.seek(0)
-
     return buffer

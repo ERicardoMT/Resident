@@ -346,7 +346,7 @@ def measurement_pdf(request):
             guided=serializer.validated_data.get(
                 "guided"
             ),
-            # En el PDF ya no hay ventanas: lo que falte sale «Por confirmar»
+            # En el PDF ya no hay ventanas: sin micrófono queda con sus rpm
             final=True,
         )
 
@@ -355,6 +355,21 @@ def measurement_pdf(request):
         return JsonResponse(
             {
                 "detail": str(exc)
+            },
+            status=400,
+        )
+
+
+    # Solo hay PDF y folio con resultado verde («Medida con el celular»)
+    guided_result = analysis.get("guided") or {}
+
+    if guided_result.get("status") != "measured":
+        return JsonResponse(
+            {
+                "detail": (
+                    "El PDF y folio solo se generan cuando el celular "
+                    "midió la frecuencia (resultado verde)."
+                )
             },
             status=400,
         )
