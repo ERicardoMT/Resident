@@ -23,9 +23,9 @@ from .acoustic import analyze_audio
 
 # Límites defensivos
 MIN_SAMPLES = 8
-MAX_SAMPLES = 10000
+MAX_SAMPLES = 15000
 MIN_DURATION_S = 0.5
-MAX_DURATION_S = 25.0
+MAX_DURATION_S = 65.0
 
 # Umbrales del semáforo INAHER (Sección 7.4)
 RMS_LEVEL_LOW_MAX = 0.5

@@ -7,7 +7,7 @@ al dato, no a la opción:
   alcanza el teléfono, con un punto en el pico.
 - El micrófono comprobó las rpm: picos de sonido, con un punto en la
   frecuencia y en cada múltiplo.
-- Se contaron golpes: los 20 segundos de la medición, con un punto en cada
+- Se contaron golpes: los 60 segundos de la medición, con un punto en cada
   golpe.
 """
 

@@ -30,15 +30,15 @@ def accel(freq_hz, amp, seconds=10.0, noise=0.01, seed=1):
     return generate_samples(t, x)
 
 
-def press(per_minute, seconds=20.0, amp=30.0, seed=1):
+def press(per_minute, seconds=60.0, amp=30.0, seed=1):
     """Prensa: un jalón que se apaga rápido cada 60/per_minute segundos."""
 
     rng = np.random.default_rng(seed)
     t = np.arange(0, seconds, 1.0 / FS)
     x = 0.1 * rng.normal(size=t.size)
     for start in np.arange(0.7, seconds, 60.0 / per_minute):
-        after = t >= start
-        x = x + after * amp * np.exp(-(t - start) * 25) * np.sin(2 * np.pi * 18 * (t - start))
+        dt = np.clip(t - start, 0.0, None)  # sin desbordar exp antes del golpe
+        x = x + (t >= start) * amp * np.exp(-dt * 25) * np.sin(2 * np.pi * 18 * dt)
     return generate_samples(t, x)
 
 
@@ -111,7 +111,7 @@ def test_plan_lines_per_option():
     assert slow[1].startswith("Sin micrófono: a menos de 1,600 rpm")
     impact = plan_lines(normalize_answers({"machine": "impact", "hits_per_minute": 54}))
     assert impact == [
-        "Acelerómetro · 20 s · registra cada jalón",
+        "Acelerómetro · 60 s · registra cada jalón",
         "Sin micrófono: un golpe no es un tono",
     ]
     other = plan_lines(normalize_answers({"machine": "unknown", "rpm": 1200}))
@@ -251,7 +251,7 @@ def test_other_with_rpm_is_measured_like_direct():
 
 
 # ---------------------------------------------------------------
-# De golpe: 20 s, cuenta jalones (mínimo 3), sin micrófono
+# De golpe: 60 s, cuenta jalones (mínimo 3), sin micrófono
 # ---------------------------------------------------------------
 def test_impact_counted_and_matches_is_green():
     result = run(press(54), machine="impact", hits_per_minute=54)
@@ -277,17 +277,30 @@ def test_impact_does_not_match_keeps_customer_data():
     assert guided["chart"] == "impact"
 
 
-def test_impact_fewer_than_3_hits_keeps_customer_data():
-    guided = run(press(6), machine="impact", hits_per_minute=6)["guided"]
-    assert guided["status"] == "declared"
-    assert guided["value_text"] == "0.1 Hz · 6 por minuto"
+def test_impact_no_se_two_hits_gives_result():
+    # Sin mínimo: 2 golpes en el minuto bastan para entregar el resultado
+    guided = run(press(2), machine="impact")["guided"]
+    assert guided["status"] == "measured"
+    assert guided["value_text"].endswith("2 por minuto")
+
+
+def test_impact_no_se_one_hit_gives_result():
+    # Un solo golpe en el minuto: 1 por minuto
+    guided = run(press(0.5), machine="impact")["guided"]
+    assert guided["status"] == "measured"
+    assert guided["value_text"].endswith("1 por minuto")
+
+
+def test_impact_two_hits_match_customer_data():
+    guided = run(press(2), machine="impact", hits_per_minute=2)["guided"]
+    assert guided["status"] == "measured"
 
 
 def test_impact_no_se_without_hits_repeats():
-    guided = run(press(6), machine="impact")["guided"]
+    guided = run(press(54, amp=0.0), machine="impact")["guided"]
     assert guided["status"] == "repeat"
-    assert guided["lead"] == "No hubo golpes suficientes."
-    assert guided["hints"][1] == "Se necesitan al menos 3 golpes en 20 segundos."
+    assert guided["lead"] == "No se detectó ningún golpe."
+    assert not any("al menos" in hint for hint in guided["hints"])
 
 
 def test_hits_per_minute_uses_median_gap():

@@ -25,7 +25,7 @@ var COLORS = {
   // POST al finalizar la captura completa de 10 s.
   var WINDOW_MS = 3000; // ventana del osciloscopio en vivo (sin servidor)
   var MAX_SCOPE_POINTS = 300;
-  // 10 s; 20 s en «De golpe» y «Otra o no sé» (se fija al iniciar)
+  // 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (se fija al iniciar)
   var SIMPLE_MEASUREMENT_DURATION_MS = 10000;
   // El micrófono siempre graba 10 s
   var MIC_DURATION_MS = 10000;
@@ -535,7 +535,7 @@ var COLORS = {
 
   // Golpes en vivo: saltos de más de 4 veces la vibración normal y al menos
   // 1.5 m/s², separados 0.2 s. Solo anima el círculo; los golpes que cuentan
-  // los calcula el servidor con los 20 s completos.
+  // los calcula el servidor con los 60 s completos.
   function computeLiveHits(sampleSet) {
     var n = sampleSet.length;
     if (n < 30) return { hz: null, count: 0 };
@@ -1333,7 +1333,7 @@ var ACCEL_DURATION_MS = {
   direct: 10000,
   variable: 10000,
   belts: 10000,
-  impact: 20000,
+  impact: 60000,
   unknown: 20000,
 };
 
@@ -2109,7 +2109,7 @@ function renderHints(hints) {
 }
 
 
-// «Así se jala tu máquina»: los 20 s con un punto en cada golpe
+// «Así se jala tu máquina»: los 60 s con un punto en cada golpe
 function renderImpactChart(data, visible) {
 
   var box = document.getElementById("guided-impact-chart");
@@ -2127,7 +2127,7 @@ function renderImpactChart(data, visible) {
 
   var wave = data.waveform || [];
   var hits = data.impact_times_s || [];
-  var duration = Math.max(5, Math.round((data.duration_s || 20) / 5) * 5);
+  var duration = Math.max(5, Math.round((data.duration_s || 60) / 5) * 5);
   var W = 300;
   var H = 110;
   var top = 16;
@@ -2170,7 +2170,7 @@ function renderImpactChart(data, visible) {
   setResultText(
     "guided-impact-caption",
     hits.length + (hits.length === 1 ? " jalón" : " jalones")
-    + " en " + Math.round(data.duration_s || 20) + " segundos"
+    + " en " + Math.round(data.duration_s || 60) + " segundos"
   );
 }
 
@@ -3024,7 +3024,7 @@ function startCommon(label) {
 
   running = true;
 
-  // 10 s; 20 s en «De golpe» y «Otra o no sé»
+  // 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé»
   SIMPLE_MEASUREMENT_DURATION_MS = measurementDurationMs();
 
   setRingCaption(

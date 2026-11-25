@@ -35,7 +35,8 @@ class AnalyzeRequestSerializer(serializers.Serializer):
         many=True,
         allow_empty=False,
         min_length=8,
-        max_length=5000,
+        # 60 s de «De golpe» a ~200 Hz son ~12000 muestras
+        max_length=15000,
     )
 
     rpm_placa = serializers.FloatField(
@@ -132,12 +133,12 @@ class AnalyzeRequestSerializer(serializers.Serializer):
                 )
             )
 
-        # 10 s; 20 s en «De golpe» y «Otra o no sé» (con margen)
-        if duration_ms > 21_000:
+        # 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (con margen)
+        if duration_ms > 61_000:
             raise serializers.ValidationError(
                 (
                     "La ventana de medición no puede "
-                    "superar los 20 segundos."
+                    "superar los 60 segundos."
                 )
             )
 

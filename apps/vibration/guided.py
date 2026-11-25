@@ -6,7 +6,7 @@ camino para las 5 opciones:
 1. Elige su máquina · 2. Contesta la pregunta (rpm, velocidad o golpes).
    Si tocó «No sé» → «Falta un dato» y no se mide (en «De golpe» sí se mide:
    el celular cuenta los golpes).
-3. Listo para medir · 4. Acelerómetro (10 s; 20 s en «De golpe» y «Otra»).
+3. Listo para medir · 4. Acelerómetro (10 s; 60 s en «De golpe»; 20 s en «Otra»).
    - ¿Se movió el celular? → «Repite la medición».
    - ¿Detectó la frecuencia? → «Medida con el celular» (verde) → PDF y folio.
    - Si no: ¿dio sus rpm? → 5. Micrófono 10 s en silencio.
@@ -32,9 +32,8 @@ LOW_VIBRATION_MS2 = 0.30
 # El micrófono confirma si oye las rpm indicadas dentro de ±4 %
 MIC_MATCH_TOLERANCE = 0.04
 
-# «De golpe»: mínimo de golpes en los 20 s y tolerancia contra los golpes
-# por minuto que dio el cliente
-MIN_IMPACT_HITS = 3
+# «De golpe»: tolerancia contra los golpes por minuto que dio el cliente
+# (sin mínimo de golpes contados)
 HITS_MATCH_TOLERANCE = 0.10
 MIN_HITS_PER_MINUTE = 1
 MAX_HITS_PER_MINUTE = 2000
@@ -44,7 +43,7 @@ ACCEL_DURATION_S = {
     "direct": 10,
     "variable": 10,
     "belts": 10,
-    "impact": 20,
+    "impact": 60,
     "unknown": 20,
 }
 
@@ -574,13 +573,29 @@ def hits_per_minute(impact_times_s: list[float]) -> float | None:
     return 60.0 / median if median > 0 else None
 
 
-def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
-    """«De golpe»: 20 s, cuenta los jalones (mínimo 3), sin micrófono."""
+def _impact_rate(analysis: dict[str, Any]) -> float | None:
+    """Golpes por minuto sin mínimo de golpes.
+
+    Con 2 o más se usa la mediana del tiempo entre golpes; con uno solo, los
+    golpes contados en la duración de la medición.
+    """
 
     times = analysis.get("impact_times_s") or []
     hits = len(times) if times else int(analysis.get("impact_count") or 0)
+    if hits <= 0:
+        return None
+    rate = hits_per_minute(times)
+    if rate:
+        return rate
+    duration = float(analysis.get("duration_s") or ACCEL_DURATION_S["impact"])
+    return hits * 60.0 / duration if duration > 0 else None
+
+
+def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
+    """«De golpe»: 60 s, cuenta los jalones (sin mínimo), sin micrófono."""
+
     declared = answers["hits_per_minute"]
-    rate = hits_per_minute(times) if hits >= MIN_IMPACT_HITS else None
+    rate = _impact_rate(analysis)
 
     if rate and (
         declared is None
@@ -591,11 +606,12 @@ def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[
     if declared:
         return _declared(declared / 60.0, per_minute=True, chart="impact")
 
+    # Solo si no se detectó ningún golpe: no hay nada que medir
     return _repeat(
-        "No hubo golpes suficientes.",
+        "No se detectó ningún golpe.",
         [
             "Mide mientras la máquina está golpeando.",
-            f"Se necesitan al menos {MIN_IMPACT_HITS} golpes en 20 segundos.",
+            "Acuesta el celular en una parte firme que reciba el golpe.",
         ],
     )
 
