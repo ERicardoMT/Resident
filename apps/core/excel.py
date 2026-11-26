@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import Any
+import zipfile
 from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError
@@ -48,6 +49,13 @@ INSTRUCTIONS_SHEET = "Instrucciones"
 MEASUREMENTS_SHEET = "Mediciones"
 
 MAX_IMPORT_ROWS = 2000
+# Un .xlsx es un ZIP: 10 MB comprimidos pueden ser gigas al abrirlos.
+# El catálogo completo (~200 productos) ocupa unos cuantos MB descomprimido.
+MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+MAX_ZIP_ENTRIES = 500
+# Renglones leídos (con vacíos) antes de rendirse, y columnas por renglón
+MAX_SCANNED_ROWS = MAX_IMPORT_ROWS * 3
+MAX_IMPORT_COLUMNS = 100
 MAX_ERRORS_SHOWN = 20
 
 # Columnas del producto: (encabezado, campo del modelo)
@@ -479,9 +487,33 @@ def _link_value(
     return value
 
 
+def _check_xlsx_size(uploaded_file) -> str | None:
+    """Revisa el ZIP del .xlsx sin descomprimirlo (evita «bombas zip»)."""
+
+    try:
+        uploaded_file.seek(0)
+        with zipfile.ZipFile(uploaded_file) as archive:
+            entries = archive.infolist()
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return "No se pudo leer el archivo. Súbelo en formato .xlsx."
+    finally:
+        uploaded_file.seek(0)
+
+    if len(entries) > MAX_ZIP_ENTRIES:
+        return "El archivo de Excel tiene una estructura inválida."
+    if sum(entry.file_size for entry in entries) > MAX_UNCOMPRESSED_BYTES:
+        return "El archivo de Excel es demasiado grande al abrirlo (máximo 100 MB)."
+    return None
+
+
 def import_catalog_workbook(uploaded_file) -> ImportResult:
     """Valida todo el archivo y, solo si no hay errores, guarda los cambios."""
     result = ImportResult()
+
+    size_error = _check_xlsx_size(uploaded_file)
+    if size_error:
+        result.errors.append(size_error)
+        return result
 
     try:
         workbook = load_workbook(uploaded_file, read_only=True, data_only=True)
@@ -493,7 +525,19 @@ def import_catalog_workbook(uploaded_file) -> ImportResult:
         result.errors.append(f"El archivo no tiene la hoja \"{PRODUCTS_SHEET}\". Usa el Excel que descargas del panel.")
         return result
 
-    rows = list(workbook[PRODUCTS_SHEET].iter_rows(values_only=True))
+    # Se lee renglón por renglón y se corta en cuanto pasa del límite,
+    # en lugar de cargar la hoja entera en memoria
+    rows = []
+    for values in workbook[PRODUCTS_SHEET].iter_rows(
+        max_col=MAX_IMPORT_COLUMNS, values_only=True
+    ):
+        rows.append(values)
+        if len(rows) > MAX_SCANNED_ROWS:
+            result.errors.append(
+                f"La hoja \"Productos\" tiene demasiados renglones "
+                f"(máximo {MAX_IMPORT_ROWS} productos)."
+            )
+            return result
     if not rows:
         result.errors.append("La hoja \"Productos\" está vacía.")
         return result

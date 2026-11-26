@@ -742,6 +742,14 @@ class CatalogItemForm(forms.ModelForm):
                 "los 5 MB."
             )
 
+        # Pillow abre cualquier formato que reconozca (TIFF, BMP, PDF...)
+        # aunque el nombre diga .png: solo se aceptan los tres esperados
+        if _image_format(image) not in {"JPEG", "PNG", "WEBP"}:
+            raise ValidationError(
+                "La imagen debe ser JPG, JPEG, PNG o WEBP de verdad "
+                "(no solo con esa extensión)."
+            )
+
         return image
 
     def clean_model_3d(self):
@@ -794,4 +802,170 @@ class CatalogItemForm(forms.ModelForm):
                 f"{label} no puede superar los 20 MB."
             )
 
+        # La extensión se puede cambiar a mano: se revisa el contenido.
+        # Un GLB empieza con «glTF», versión 2 y su tamaño total.
+        if not _is_glb(model):
+            raise ValidationError(
+                f"{label} no es un archivo GLB válido."
+            )
+
         return model
+
+
+def _image_format(uploaded) -> str | None:
+    """Formato real según el contenido (sin decodificar los píxeles)."""
+
+    from PIL import Image
+
+    try:
+        uploaded.seek(0)
+        with Image.open(uploaded) as picture:
+            return picture.format
+    except Exception:
+        return None
+    finally:
+        uploaded.seek(0)
+
+
+def _is_glb(uploaded) -> bool:
+    """True si el archivo tiene el encabezado binario de glTF 2.0."""
+
+    try:
+        uploaded.seek(0)
+        header = uploaded.read(12)
+    finally:
+        uploaded.seek(0)
+
+    if len(header) < 12 or header[:4] != b"glTF":
+        return False
+
+    version = int.from_bytes(header[4:8], "little")
+    length = int.from_bytes(header[8:12], "little")
+    return version == 2 and 12 < length <= uploaded.size
+
+# =========================================================
+# Permisos de usuario (panel de SMAV, en lugar de /admin/)
+# =========================================================
+
+# (grupo, [(permiso, etiqueta, explicación)]). Son los mismos permisos que
+# revisan las vistas del panel con @permission_required.
+USER_PERMISSION_GROUPS = [
+    (
+        "Usuarios",
+        [
+            ("auth.view_user", "Ver usuarios", "Consulta la lista de cuentas."),
+            ("auth.add_user", "Crear usuarios", "Registra cuentas nuevas (sin permisos)."),
+            ("auth.delete_user", "Eliminar usuarios", "Borra cuentas que no son superusuario."),
+        ],
+    ),
+    (
+        "Catálogo",
+        [
+            ("core.view_catalogitem", "Ver catálogo y Excel", "Consulta productos y descarga el Excel."),
+            ("core.add_catalogitem", "Agregar productos", "Da de alta productos nuevos."),
+            ("core.change_catalogitem", "Editar productos", "Cambia productos; con «Agregar» también importa el Excel."),
+            ("core.delete_catalogitem", "Eliminar productos", "Borra productos del catálogo."),
+        ],
+    ),
+    (
+        "Mediciones",
+        [
+            ("vibration.view_vibrationmeasurement", "Ver mediciones", "Consulta mediciones y descarga sus PDF."),
+        ],
+    ),
+]
+
+# Sin el permiso de ver, los demás de su grupo no sirven: se agrega solo
+PERMISSION_IMPLIES = {
+    "auth.add_user": "auth.view_user",
+    "auth.delete_user": "auth.view_user",
+    "core.add_catalogitem": "core.view_catalogitem",
+    "core.change_catalogitem": "core.view_catalogitem",
+    "core.delete_catalogitem": "core.view_catalogitem",
+}
+
+
+def _permission_field_name(codename: str) -> str:
+    return "perm_" + codename.replace(".", "__")
+
+
+class UserPermissionsForm(forms.Form):
+    """Permisos y estado de una cuenta que no es superusuario."""
+
+    is_active = forms.BooleanField(
+        label="Cuenta activa",
+        help_text="Si la apagas, la persona ya no puede iniciar sesión.",
+        required=False,
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
+        current = {
+            f"{perm.content_type.app_label}.{perm.codename}"
+            for perm in user.user_permissions.select_related("content_type")
+        }
+        initial = kwargs.setdefault("initial", {})
+        initial.setdefault("is_active", user.is_active)
+        super().__init__(*args, **kwargs)
+
+        self.groups = []
+        for title, perms in USER_PERMISSION_GROUPS:
+            fields = []
+            for codename, label, help_text in perms:
+                name = _permission_field_name(codename)
+                self.fields[name] = forms.BooleanField(
+                    label=label,
+                    help_text=help_text,
+                    required=False,
+                    initial=codename in current,
+                )
+                fields.append(name)
+            self.groups.append((title, fields))
+
+    def grouped_fields(self):
+        """[(título, [BoundField, ...])] para la plantilla."""
+        return [
+            (title, [self[name] for name in names])
+            for title, names in self.groups
+        ]
+
+    def selected_permissions(self) -> set[str]:
+        selected = set()
+        for _, perms in USER_PERMISSION_GROUPS:
+            for codename, _, _ in perms:
+                if self.cleaned_data.get(_permission_field_name(codename)):
+                    selected.add(codename)
+        for codename in list(selected):
+            implied = PERMISSION_IMPLIES.get(codename)
+            if implied:
+                selected.add(implied)
+        return selected
+
+    def save(self):
+        from django.contrib.auth.models import Permission
+
+        managed = {
+            codename
+            for _, perms in USER_PERMISSION_GROUPS
+            for codename, _, _ in perms
+        }
+        selected = self.selected_permissions()
+
+        def lookup(codenames):
+            query = Permission.objects.none()
+            for full in codenames:
+                app_label, codename = full.split(".", 1)
+                query = query | Permission.objects.filter(
+                    content_type__app_label=app_label,
+                    codename=codename,
+                )
+            return list(query)
+
+        with transaction.atomic():
+            # Solo se tocan los permisos de esta pantalla; otros que ya
+            # tuviera la cuenta se conservan
+            self.user.user_permissions.remove(*lookup(managed - selected))
+            self.user.user_permissions.add(*lookup(selected))
+            self.user.is_active = self.cleaned_data["is_active"]
+            self.user.save(update_fields=["is_active"])
+        return self.user

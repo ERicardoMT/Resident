@@ -4,7 +4,8 @@ La medicion real de la vibracion se realiza en el navegador del dispositivo
 movil (Android/iOS) con la API DeviceMotion. Estas muestras se envian aqui
 para el analisis de senal en el servidor.
 """
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
 from rest_framework import status
 
@@ -55,7 +56,15 @@ def api_root(request):
     )
 
 
+class AnalyzeThrottle(AnonRateThrottle):
+    """Límite propio del análisis: cada petición hace FFT sobre hasta
+    15,000 muestras y 3 MB de audio. Una medición guiada usa una o dos."""
+
+    scope = "analyze"
+
+
 @api_view(["POST"])
+@throttle_classes([AnalyzeThrottle])
 def analyze(request):
     """Recibe muestras del acelerómetro y devuelve métricas vibratorias y espectrales."""
     serializer = AnalyzeRequestSerializer(data=request.data)

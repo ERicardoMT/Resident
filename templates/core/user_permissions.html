@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+
+{% block title %}Permisos de {{ usuario.username }} | SMAV INAHER{% endblock %}
+
+{% block back %}
+<a
+  class="icon-btn"
+  href="{% url 'usuarios_dashboard' %}"
+  aria-label="Volver a usuarios"
+>
+  <svg
+    width="22"
+    height="22"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="15 18 9 12 15 6"></polyline>
+  </svg>
+</a>
+{% endblock %}
+
+{% block content %}
+<section class="page user-create-page">
+  <div class="user-form-heading">
+    <span class="user-form-icon" aria-hidden="true">
+      <svg
+        width="31"
+        height="31"
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <circle cx="12" cy="11" r="5"></circle>
+        <path d="M3 27c0-5 4-9 9-9 2 0 3.8.6 5.3 1.6"></path>
+        <rect x="19" y="20" width="10" height="8" rx="1.5"></rect>
+        <path d="M21 20v-2.5a3 3 0 0 1 6 0V20"></path>
+      </svg>
+    </span>
+
+    <div>
+      <span class="section-kicker">Gestión de accesos</span>
+      <h1 class="page-title">Permisos de {{ usuario.username }}</h1>
+    </div>
+  </div>
+
+  <p class="page-lead">
+    Marca lo que esta cuenta puede hacer en el panel. Sin ningún permiso
+    solo puede entrar al panel y ver el resumen.
+  </p>
+
+  <form method="post" class="card user-form-card" novalidate>
+    {% csrf_token %}
+
+    {% if form.non_field_errors %}
+    <div class="form-alert form-alert-error">
+      {% for error in form.non_field_errors %}
+      <span>{{ error }}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% for title, fields in form.grouped_fields %}
+    <fieldset class="perm-group">
+      <legend class="section-kicker">{{ title }}</legend>
+
+      {% for field in fields %}
+      <label class="permission-card">
+        {{ field }}
+
+        <span class="permission-check" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </span>
+
+        <span class="permission-copy">
+          <strong>{{ field.label }}</strong>
+          <small>{{ field.help_text }}</small>
+        </span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    {% endfor %}
+
+    <fieldset class="perm-group">
+      <legend class="section-kicker">Cuenta</legend>
+
+      <label class="permission-card">
+        {{ form.is_active }}
+
+        <span class="permission-check" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </span>
+
+        <span class="permission-copy">
+          <strong>{{ form.is_active.label }}</strong>
+          <small>{{ form.is_active.help_text }}</small>
+        </span>
+      </label>
+    </fieldset>
+
+    <div class="form-security-note">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="10" width="14" height="11" rx="2"></rect>
+        <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+      </svg>
+      <span>
+        «Agregar», «Editar» o «Eliminar» incluyen también el permiso de ver
+        su sección. Solo un superusuario puede cambiar permisos.
+      </span>
+    </div>
+
+    <div class="btn-row user-form-actions">
+      <button type="submit" class="btn btn-primary">
+        Guardar permisos
+      </button>
+
+      <a href="{% url 'usuarios_dashboard' %}" class="btn btn-ghost">
+        Cancelar
+      </a>
+    </div>
+  </form>
+</section>
+
+<style>
+  .perm-group {
+    display: grid;
+    gap: 9px;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+  }
+
+  .perm-group legend {
+    margin-bottom: 9px;
+    padding: 0;
+  }
+</style>
+{% endblock %}

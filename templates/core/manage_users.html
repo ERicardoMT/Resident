@@ -39,8 +39,8 @@ Administrar usuarios | SMAV INAHER
     </h1>
 
     <p class="page-lead">
-      Consulta y elimina las cuentas registradas
-      en SMAV INAHER.
+      Consulta las cuentas registradas en SMAV INAHER,
+      elige sus permisos y elimínalas.
     </p>
 
     {% if can_add_users %}
@@ -113,6 +113,15 @@ Administrar usuarios | SMAV INAHER
         </div>
 
         <div class="management-controls">
+
+          {% if request.user.is_superuser and not usuario.is_superuser and usuario.pk != request.user.pk %}
+          <a
+            class="btn management-edit-button"
+            href="{% url 'permisos_usuario' usuario.pk %}"
+          >
+            Permisos
+          </a>
+          {% endif %}
 
           {% if usuario.pk == request.user.pk %}
           <span class="current-user-label">

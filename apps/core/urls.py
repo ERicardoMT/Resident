@@ -28,6 +28,11 @@ urlpatterns = [
         name="crear_usuario",
     ),
     path(
+        "dashboard/usuarios/<int:user_id>/permisos/",
+        views.permisos_usuario_view,
+        name="permisos_usuario",
+    ),
+    path(
         "dashboard/usuarios/<int:user_id>/eliminar/",
         views.eliminar_usuario_view,
         name="eliminar_usuario",

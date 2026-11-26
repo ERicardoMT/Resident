@@ -416,7 +416,14 @@
 <script src="{% static 'js/catalog_form.js' %}"></script>
 
 <!-- Cargar TinyMCE desde un CDN gratuito que no pide API Key -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/tinymce/6.8.3/tinymce.min.js"></script>
+<!-- 6.8.6: corrige fallos XSS de 6.8.3. integrity = huella publicada por
+     cdnjs; si el archivo del CDN cambia, el navegador no lo ejecuta -->
+<script
+    src="https://cdnjs.cloudflare.com/ajax/libs/tinymce/6.8.6/tinymce.min.js"
+    integrity="sha512-DhgyMP4Cd1jgUhBem6TDsFEzOk4SnSpLAxADwbh2p/bejweunVCRr5UuBEPgtG5J0zlOvijajXaGHwP6B+iywg=="
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+></script>
 <script>
     // Inicializar el editor en el campo de descripción
     tinymce.init({

@@ -85,6 +85,20 @@ ALLOWED_HOSTS = env_list(
     "127.0.0.1,localhost,[::1],.devtunnels.ms",
 )
 
+# DEBUG=True muestra el código y la configuración cuando hay un error:
+# nunca con un dominio público (cPanel). Solo se permite en la computadora
+# local y con el túnel de pruebas.
+_DEBUG_HOSTS = {"127.0.0.1", "localhost", "[::1]", ".devtunnels.ms"}
+
+if DEBUG and any(
+    host not in _DEBUG_HOSTS and not host.endswith(".devtunnels.ms")
+    for host in ALLOWED_HOSTS
+):
+    raise ImproperlyConfigured(
+        "DJANGO_DEBUG=True con un dominio público en DJANGO_ALLOWED_HOSTS. "
+        "En producción pon DJANGO_DEBUG=False en el archivo .env."
+    )
+
 # El túnel de pruebas (Puertos de VS Code) entrega la página por HTTPS en
 # https://<algo>.devtunnels.ms. Sin esto, todo formulario enviado por el túnel
 # (iniciar sesión, PDF, guardar productos) responde 403 por CSRF.
@@ -92,6 +106,12 @@ CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     "https://*.devtunnels.ms",
 )
+
+# Proxys de confianza delante de Django. 0 (cPanel, runserver directo):
+# la IP es REMOTE_ADDR y se ignora X-Forwarded-For, que cualquiera puede
+# falsificar. 1 con el túnel de VS Code. Lo usan los límites de intentos
+# (apps/core/ratelimit.py) y el límite del API (REST_FRAMEWORK).
+SMAV_NUM_PROXIES = int(os.getenv("DJANGO_NUM_PROXIES", "0"))
 
 
 # =========================================================
@@ -136,6 +156,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # 404 sencillo también con DEBUG=True (sin la lista de rutas)
     "apps.core.middleware.PlainNotFoundMiddleware",
+    # Content-Security-Policy y Permissions-Policy (ver el middleware)
+    "apps.core.middleware.SecurityHeadersMiddleware",
 ]
 
 
@@ -149,13 +171,16 @@ X_FRAME_OPTIONS = "DENY"
 # =========================================================
 
 if not DEBUG:
-    # El túnel y los proxys entregan HTTPS y avisan con este encabezado
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    # El túnel entrega HTTPS y avisa con este encabezado. Solo se le cree
+    # con un proxy de confianza: sin proxy (cPanel) cualquiera podría
+    # mandarlo por http y Django creería que la conexión es segura.
+    if SMAV_NUM_PROXIES > 0:
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-    # Apagado por defecto: el túnel ya obliga HTTPS y le pasa a Django
-    # las peticiones como http://localhost, lo que causaría un ciclo de
-    # redirecciones. Activarlo solo en un servidor con dominio propio.
-    SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", default=False)
+    # Encendido por defecto (cPanel, dominio propio): http -> https.
+    # Con el túnel de VS Code poner DJANGO_SECURE_SSL_REDIRECT=False si
+    # aparece un ciclo de redirecciones.
+    SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
 
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -316,6 +341,17 @@ SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", default=True)
 # Autenticación
 # =========================================================
 
+# Caché en la base de datos: los límites de intentos (login, PDF, modelos
+# 3D) se comparten entre todos los procesos del servidor. La tabla se crea
+# con «python manage.py createcachetable».
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "smav_cache",
+    }
+}
+
+
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/dashboard/"
 LOGOUT_REDIRECT_URL = "/"
@@ -330,9 +366,11 @@ DEFAULT_AUTO_FIELD = (
 # CORS
 # =========================================================
 
+# Cerrado salvo que se abra a propósito: la página y el API viven en el
+# mismo dominio y no necesitan CORS (antes se abría solo con DEBUG=True)
 CORS_ALLOW_ALL_ORIGINS = env_bool(
     "CORS_ALLOW_ALL_ORIGINS",
-    default=DEBUG,
+    default=False,
 )
 
 CORS_ALLOWED_ORIGINS = env_list(
@@ -357,10 +395,12 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": "120/min",
+        # /api/analyze/ es pesado (FFT y audio): una medición usa 1 o 2
+        "analyze": "20/min",
     },
-    # Detrás del túnel todos llegan como 127.0.0.1: el límite se cuenta
-    # con la IP real de X-Forwarded-For (un proxy delante de Django)
-    "NUM_PROXIES": 1,
+    # Mismo criterio que apps/core/ratelimit.py: X-Forwarded-For solo
+    # cuando hay un proxy de confianza (DJANGO_NUM_PROXIES)
+    "NUM_PROXIES": SMAV_NUM_PROXIES,
     # La vista navegable del API solo en desarrollo
     "DEFAULT_RENDERER_CLASSES": (
         [

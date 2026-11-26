@@ -1,7 +1,7 @@
 from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from django.apps import apps
 
 from django.contrib import messages
@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
@@ -20,6 +21,7 @@ from .excel import (
     build_catalog_workbook,
     import_catalog_workbook,
 )
+from .ratelimit import client_ip, hit, is_limited
 from .utils import (
     normalize_kg_text,
     sanitize_catalog_html,
@@ -27,6 +29,7 @@ from .utils import (
 from .forms import (
     CatalogItemForm,
     SMAVUserCreationForm,
+    UserPermissionsForm,
 )
 from .models import (
     CatalogCategory,
@@ -753,6 +756,54 @@ def eliminar_producto_view(request, product_id):
     return redirect("productos_dashboard")
 
 @login_required
+def permisos_usuario_view(request, user_id):
+    """Permisos de una cuenta, desde el panel de SMAV.
+
+    Solo un superusuario: quien pudiera cambiar permisos podría darse
+    todos a sí mismo. No aplica a superusuarios (ya tienen todo) ni a la
+    propia cuenta.
+    """
+
+    if not request.user.is_superuser:
+        raise PermissionDenied
+
+    usuario = get_object_or_404(
+        get_user_model(),
+        pk=user_id,
+    )
+
+    if usuario.is_superuser or usuario.pk == request.user.pk:
+        messages.error(
+            request,
+            "Los superusuarios ya tienen todos los permisos "
+            "y tu propia cuenta no se edita aquí.",
+        )
+        return redirect("usuarios_dashboard")
+
+    if request.method == "POST":
+        form = UserPermissionsForm(request.POST, user=usuario)
+
+        if form.is_valid():
+            form.save()
+            messages.success(
+                request,
+                f'Se guardaron los permisos de "{usuario.get_username()}".',
+            )
+            return redirect("usuarios_dashboard")
+    else:
+        form = UserPermissionsForm(user=usuario)
+
+    return render(
+        request,
+        "core/user_permissions.html",
+        {
+            "form": form,
+            "usuario": usuario,
+        },
+    )
+
+
+@login_required
 @permission_required(
     "auth.add_user",
     raise_exception=True,
@@ -770,6 +821,15 @@ def crear_usuario_view(request):
 
         if form.is_valid():
             new_user = form.save()
+
+            # Un superusuario elige enseguida qué puede hacer la cuenta
+            if request.user.is_superuser and not new_user.is_superuser:
+                messages.success(
+                    request,
+                    f'El usuario "{new_user.username}" se creó. '
+                    "Ahora elige sus permisos.",
+                )
+                return redirect("permisos_usuario", user_id=new_user.pk)
 
             messages.success(
                 request,
@@ -1280,6 +1340,33 @@ def agregar_producto_view(request):
 
 # El servidor permitido para modelos 3D vive en models.py (lo usa también el Excel)
 
+# Proxy de modelos 3D: público, así que se limita para que nadie pueda
+# ocupar el servidor descargando modelos sin parar
+MODEL_3D_RATE_SCOPE = "model-3d"
+MODEL_3D_RATE_LIMIT = 120          # peticiones por IP (model-viewer pide por partes)
+MODEL_3D_RATE_WINDOW_S = 5 * 60
+MODEL_3D_TIMEOUT_S = 20
+MODEL_3D_MAX_BYTES = 50 * 1024 * 1024
+MODEL_3D_MAX_REDIRECTS = 3
+
+
+class _AllowedModelRedirectHandler(HTTPRedirectHandler):
+    """Sigue una redirección solo si va a un servidor permitido.
+
+    urlopen seguía cualquier redirección y se revisaba hasta el final, cuando
+    Django ya había hecho la petición; ahora se revisa cada salto antes.
+    """
+
+    max_redirections = MODEL_3D_MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_allowed_3d_model_url(newurl):
+            raise HTTPError(newurl, 502, "Redirección no autorizada", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_model_3d_opener = build_opener(_AllowedModelRedirectHandler)
+
 
 @require_GET
 def catalog_model_3d_proxy(
@@ -1295,6 +1382,20 @@ def catalog_model_3d_proxy(
     El navegador solicita este endpoint de Django
     y Django realiza la petición al origen remoto.
     """
+
+    ip = client_ip(request)
+
+    if is_limited(MODEL_3D_RATE_SCOPE, ip, MODEL_3D_RATE_LIMIT):
+        response = HttpResponse(
+            "Demasiadas descargas de modelos 3D. "
+            "Espera unos minutos.",
+            status=429,
+            content_type="text/plain",
+        )
+        response["Retry-After"] = str(MODEL_3D_RATE_WINDOW_S)
+        return response
+
+    hit(MODEL_3D_RATE_SCOPE, ip, MODEL_3D_RATE_WINDOW_S)
 
     product = get_object_or_404(
         CatalogItem.objects.select_related(
@@ -1353,9 +1454,9 @@ def catalog_model_3d_proxy(
 
 
     try:
-        upstream = urlopen(
+        upstream = _model_3d_opener.open(
             upstream_request,
-            timeout=45,
+            timeout=MODEL_3D_TIMEOUT_S,
         )
 
     except HTTPError as exc:
@@ -1365,7 +1466,7 @@ def catalog_model_3d_proxy(
             status=exc.code,
         )
 
-    except URLError:
+    except (URLError, TimeoutError, OSError):
 
         return HttpResponse(
             "No fue posible obtener "
@@ -1425,7 +1526,25 @@ def catalog_model_3d_proxy(
         )
 
 
+    try:
+        declared_size = int(
+            upstream.headers.get("Content-Length") or 0
+        )
+    except ValueError:
+        declared_size = 0
+
+    if declared_size > MODEL_3D_MAX_BYTES:
+        upstream.close()
+
+        return HttpResponse(
+            "El modelo 3D es demasiado grande.",
+            status=502,
+            content_type="text/plain",
+        )
+
+
     def stream_model():
+        sent = 0
         try:
             while True:
 
@@ -1434,6 +1553,11 @@ def catalog_model_3d_proxy(
                 )
 
                 if not chunk:
+                    break
+
+                # Aunque el servidor no diga el tamaño, se corta al límite
+                sent += len(chunk)
+                if sent > MODEL_3D_MAX_BYTES:
                     break
 
                 yield chunk

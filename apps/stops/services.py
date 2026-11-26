@@ -285,6 +285,14 @@ def recommend_antivibrators(
             "ser un entero válido."
         ) from exc
 
+    # «NaN» o «Infinity» son Decimal válidos pero no se pueden comparar
+    # (la comparación con NaN lanza un error 500)
+    if not normalized_weight.is_finite():
+        raise ValueError(
+            "El peso debe ser "
+            "un número válido."
+        )
+
     if normalized_weight <= 0:
         raise ValueError(
             "El peso debe ser "
