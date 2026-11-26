@@ -813,6 +813,18 @@
         margin-top: 0;
     }
 
+    /* El visor ocupa las dos columnas y queda centrado */
+    .product-card > .experience-panel {
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: min(100%, 960px);
+        margin-top: 0;
+    }
+
+    #product-model-viewer {
+        height: 480px;
+    }
+
 }
 
 

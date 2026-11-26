@@ -5101,6 +5101,10 @@ button {
 .product-ar-simple-page .product-card {
   display: flex;
   flex-direction: column;
+  /* En computadora product_detail.css pone align-items: start y gap: 40px;
+     aquí el visor debe usar todo el ancho, igual que en celular */
+  align-items: stretch;
+  gap: 0;
   width: min(100%, 680px);
   max-width: 680px;
   margin: 0 auto;

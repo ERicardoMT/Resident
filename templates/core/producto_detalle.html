@@ -195,6 +195,30 @@
             </div>
 
 
+        {% else %}
+
+            <!-- Producto sin modelo -->
+            <div class="unavailable-message">
+                <span aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"></path><path d="M3 7l9 5 9-5"></path><line x1="12" y1="12" x2="12" y2="22"></line></svg></span>
+
+                <div>
+                    <strong>
+                        Modelo no disponible
+                    </strong>
+
+                    <p>
+                        Este producto todavía no cuenta con una
+                        experiencia 3D o de realidad aumentada.
+                    </p>
+                </div>
+            </div>
+
+        {% endif %}
+
+        </div>
+
+        {% if producto.model_url %}
+
             <!-- Panel de experiencia -->
             <section
                 id="experience-panel"
@@ -444,27 +468,7 @@
 
             </section>
 
-        {% else %}
-
-            <!-- Producto sin modelo -->
-            <div class="unavailable-message">
-                <span aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"></path><path d="M3 7l9 5 9-5"></path><line x1="12" y1="12" x2="12" y2="22"></line></svg></span>
-
-                <div>
-                    <strong>
-                        Modelo no disponible
-                    </strong>
-
-                    <p>
-                        Este producto todavía no cuenta con una
-                        experiencia 3D o de realidad aumentada.
-                    </p>
-                </div>
-            </div>
-
         {% endif %}
-
-        </div>
 
     </article>
 
