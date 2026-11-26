@@ -6,7 +6,7 @@ camino para las 5 opciones:
 1. Elige su máquina · 2. Contesta la pregunta (rpm, velocidad o golpes).
    Si tocó «No sé» → «Falta un dato» y no se mide (en «De golpe» sí se mide:
    el celular cuenta los golpes).
-3. Listo para medir · 4. Acelerómetro (10 s; 60 s en «De golpe»; 20 s en «Otra»).
+3. Listo para medir · 4. Acelerómetro (30 s; 60 s en «De golpe»; 20 s en «Otra»).
    - ¿Se movió el celular? → «Repite la medición».
    - ¿Detectó la frecuencia? → «Medida con el celular» (verde) → PDF y folio.
    - Si no: ¿dio sus rpm? → 5. Micrófono 10 s en silencio.
@@ -40,9 +40,9 @@ MAX_HITS_PER_MINUTE = 2000
 
 # Duración del acelerómetro por opción (s)
 ACCEL_DURATION_S = {
-    "direct": 10,
-    "variable": 10,
-    "belts": 10,
+    "direct": 30,
+    "variable": 30,
+    "belts": 30,
     "impact": 60,
     "unknown": 20,
 }

@@ -290,14 +290,15 @@
           id="guided-rpm-row"
         >
 
+          <!-- Texto numérico: «number» no respeta maxlength (máx. 5 cifras) -->
           <input
-            type="number"
+            type="text"
             id="guided-rpm-input"
             class="guided-rpm-input"
             inputmode="numeric"
-            min="60"
-            max="30000"
-            step="1"
+            pattern="[0-9]*"
+            maxlength="5"
+            autocomplete="off"
             placeholder="1500"
           >
 
@@ -377,7 +378,7 @@
 
       <ol class="guided-plan-list">
         <li id="guided-plan-1">
-          Acelerómetro · 10 s · detecta la frecuencia
+          Acelerómetro · 30 s · detecta la frecuencia
         </li>
         <li id="guided-plan-2">
           Micrófono · 10 s en silencio · comprueba las rpm
@@ -418,38 +419,11 @@
       </span>
 
       <div class="guided-placement-figure">
-        <svg viewBox="0 0 320 170" role="img" aria-label="Celular acostado sobre el chasis de la máquina, junto al motor, con el micrófono destapado">
-          <!-- Chasis o bancada -->
-          <path class="pl-top" d="M18 104 L74 74 L300 74 L250 104 Z"/>
-          <path class="pl-front" d="M18 104 L250 104 L250 146 L18 146 Z"/>
-          <path class="pl-side" d="M250 104 L300 74 L300 116 L250 146 Z"/>
-          <line class="pl-slot" x1="50" y1="124" x2="86" y2="124"/>
-          <line class="pl-slot" x1="112" y1="124" x2="148" y2="124"/>
-          <line class="pl-slot" x1="174" y1="124" x2="210" y2="124"/>
-          <!-- Motor -->
-          <rect class="pl-motor" x="222" y="40" width="64" height="40" rx="8"/>
-          <rect class="pl-motor-cap" x="212" y="46" width="12" height="28" rx="3"/>
-          <rect class="pl-motor-box" x="242" y="30" width="22" height="12" rx="2"/>
-          <line class="pl-fin" x1="236" y1="48" x2="236" y2="74"/>
-          <line class="pl-fin" x1="248" y1="48" x2="248" y2="74"/>
-          <line class="pl-fin" x1="260" y1="48" x2="260" y2="74"/>
-          <line class="pl-fin" x1="272" y1="48" x2="272" y2="74"/>
-          <rect class="pl-motor-foot" x="226" y="78" width="56" height="6" rx="2"/>
-          <!-- Celular acostado -->
-          <path class="pl-phone" d="M78 94 L108 78 L190 78 L160 94 Z"/>
-          <path class="pl-screen" d="M86 92 L110 80 L182 80 L158 92 Z"/>
-          <!-- Ondas de sonido junto al micrófono -->
-          <path class="pl-wave" d="M186 88 q5 -6 0 -12"/>
-          <path class="pl-wave" d="M193 91 q8 -9 0 -18"/>
-          <!-- Acercamiento: orilla con el micrófono -->
-          <line class="pl-lead" x1="176" y1="84" x2="160" y2="52"/>
-          <circle class="pl-zoom" cx="150" cy="28" r="24"/>
-          <rect class="pl-edge" x="130" y="22" width="40" height="12" rx="4"/>
-          <circle class="pl-hole" cx="138" cy="28" r="1.4"/>
-          <circle class="pl-hole" cx="143" cy="28" r="1.4"/>
-          <rect class="pl-port" x="148" y="25.5" width="10" height="5" rx="2.5"/>
-          <circle class="pl-hole" cx="163" cy="28" r="1.4"/>
-        </svg>
+        <img
+          src="{% static 'img/vibration/colocacion-celular.png' %}"
+          width="960" height="545"
+          alt="Celular acostado sobre el chasis de la máquina, junto al motor, con el micrófono destapado"
+        >
       </div>
 
       <p class="guided-placement-text">
@@ -466,34 +440,17 @@
       <div class="guided-placement-wrong">
 
         <figure>
-          <svg viewBox="0 0 60 48" aria-hidden="true">
-            <line class="pw-floor" x1="8" y1="40" x2="52" y2="40"/>
-            <rect class="pw-phone" x="23" y="8" width="14" height="30" rx="3"/>
-            <circle class="pw-x" cx="48" cy="10" r="7"/>
-            <path class="pw-x-mark" d="M45 7 l6 6 M51 7 l-6 6"/>
-          </svg>
+          <img src="{% static 'img/vibration/asi-no-microfono.png' %}" width="300" height="191" alt="" loading="lazy">
           <figcaption>Micrófono tapado</figcaption>
         </figure>
 
         <figure>
-          <svg viewBox="0 0 60 48" aria-hidden="true">
-            <path class="pw-hopper" d="M10 12 L42 12 L34 30 L18 30 Z"/>
-            <rect class="pw-phone" x="30" y="14" width="10" height="20" rx="2" transform="rotate(-25 35 24)"/>
-            <circle class="pw-x" cx="48" cy="10" r="7"/>
-            <path class="pw-x-mark" d="M45 7 l6 6 M51 7 l-6 6"/>
-          </svg>
+          <img src="{% static 'img/vibration/asi-no-tolva.png' %}" width="300" height="164" alt="" loading="lazy">
           <figcaption>Tolvas, puertas o tapas</figcaption>
         </figure>
 
         <figure>
-          <svg viewBox="0 0 60 48" aria-hidden="true">
-            <rect class="pw-phone" x="12" y="22" width="32" height="14" rx="3"/>
-            <path class="pw-hand" d="M18 22 C18 12 22 8 27 8 L36 8 C40 8 42 11 42 15 L42 22"/>
-            <line class="pw-finger" x1="26" y1="8" x2="26" y2="18"/>
-            <line class="pw-finger" x1="32" y1="8" x2="32" y2="18"/>
-            <circle class="pw-x" cx="50" cy="10" r="7"/>
-            <path class="pw-x-mark" d="M47 7 l6 6 M53 7 l-6 6"/>
-          </svg>
+          <img src="{% static 'img/vibration/asi-no-mano.png' %}" width="300" height="202" alt="" loading="lazy">
           <figcaption>Aplastar con la mano</figcaption>
         </figure>
 
@@ -2602,32 +2559,14 @@
 .guided-placement-figure {
   overflow: hidden;
   border-radius: 12px;
-  background: #eef3f7;
 }
 
-.guided-placement-figure svg {
+.guided-placement-figure img {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.pl-top { fill: #d7dee6; stroke: #9aaabb; stroke-width: 1.2; stroke-linejoin: round; }
-.pl-front { fill: #c3ccd6; stroke: #9aaabb; stroke-width: 1.2; }
-.pl-side { fill: #b1bcc8; stroke: #9aaabb; stroke-width: 1.2; stroke-linejoin: round; }
-.pl-slot { stroke: #a3afbd; stroke-width: 3; stroke-linecap: round; }
-.pl-motor { fill: #8e9daf; stroke: #6c7c8f; stroke-width: 1.2; }
-.pl-motor-cap { fill: #7a8a9d; stroke: #6c7c8f; stroke-width: 1.2; }
-.pl-motor-box { fill: #a2b0bf; stroke: #6c7c8f; stroke-width: 1.2; }
-.pl-fin { stroke: #6c7c8f; stroke-width: 1.4; }
-.pl-motor-foot { fill: #6c7c8f; }
-.pl-phone { fill: #17345a; stroke: #0d2440; stroke-width: 1.2; stroke-linejoin: round; }
-.pl-screen { fill: #2f6fa5; }
-.pl-wave { fill: none; stroke: #18a6d9; stroke-width: 2; stroke-linecap: round; }
-.pl-lead { stroke: #18a6d9; stroke-width: 1.4; stroke-dasharray: 3 3; }
-.pl-zoom { fill: #ffffff; stroke: #18a6d9; stroke-width: 2.2; }
-.pl-edge { fill: #17345a; }
-.pl-hole { fill: #ffffff; }
-.pl-port { fill: #ffffff; }
 
 .guided-placement-text {
   margin: 0;
@@ -2659,16 +2598,16 @@
 .guided-placement-wrong figure {
   margin: 0;
   padding: 8px 6px 10px;
-  border: 1px solid #f0c9c0;
+  border: 1.5px solid #e6b7aa;
   border-radius: 10px;
-  background: #fff8f6;
+  background: #ffffff;
   text-align: center;
 }
 
-.guided-placement-wrong svg {
+.guided-placement-wrong img {
   display: block;
   width: 100%;
-  max-width: 96px;
+  max-width: 110px;
   height: auto;
   margin: 0 auto 4px;
 }
@@ -2680,13 +2619,6 @@
   line-height: 1.25;
 }
 
-.pw-floor { stroke: #9aaabb; stroke-width: 2.5; stroke-linecap: round; }
-.pw-phone { fill: #17345a; }
-.pw-hopper { fill: #c3ccd6; stroke: #8e9daf; stroke-width: 1.5; stroke-linejoin: round; }
-.pw-hand { fill: #f3d6c2; stroke: #b98f73; stroke-width: 1.5; stroke-linejoin: round; }
-.pw-finger { stroke: #b98f73; stroke-width: 1.2; }
-.pw-x { fill: #c8452f; }
-.pw-x-mark { stroke: #ffffff; stroke-width: 1.8; stroke-linecap: round; }
 
 .guided-tips {
   display: grid;

@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.contrib import admin
+from django.contrib.auth.views import LogoutView
 from django.urls import include, path, re_path
 from django.views.static import serve
 
@@ -7,10 +7,10 @@ from apps.core.auth_views import RateLimitedLoginView
 
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
-    # Antes de auth.urls: el login con límite de intentos reemplaza al de Django
+    # Sin /admin/ ni las páginas de contraseña de Django (diseño del panel
+    # de Django): la administración se hace desde el panel de SMAV.
     path("accounts/login/", RateLimitedLoginView.as_view(), name="login"),
-    path("accounts/", include("django.contrib.auth.urls")),
+    path("accounts/logout/", LogoutView.as_view(), name="logout"),
     path("", include("apps.core.urls")),
     path("", include("apps.attenuation.urls")),
     path("", include("apps.vibration.urls")),

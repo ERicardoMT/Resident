@@ -133,7 +133,7 @@ class AnalyzeRequestSerializer(serializers.Serializer):
                 )
             )
 
-        # 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (con margen)
+        # 30 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (con margen)
         if duration_ms > 61_000:
             raise serializers.ValidationError(
                 (

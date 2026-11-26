@@ -25,7 +25,7 @@ var COLORS = {
   // POST al finalizar la captura completa de 10 s.
   var WINDOW_MS = 3000; // ventana del osciloscopio en vivo (sin servidor)
   var MAX_SCOPE_POINTS = 300;
-  // 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (se fija al iniciar)
+  // 30 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (se fija al iniciar)
   var SIMPLE_MEASUREMENT_DURATION_MS = 10000;
   // El micrófono siempre graba 10 s
   var MIC_DURATION_MS = 10000;
@@ -773,7 +773,8 @@ function smavSetSimpleFinished() {
   if (els.simpleHelp) {
 
     els.simpleHelp.textContent =
-      "Resultado obtenido en 10 segundos";
+      "Resultado obtenido en "
+      + Math.round(SIMPLE_MEASUREMENT_DURATION_MS / 1000) + " segundos";
 
   }
 
@@ -1330,9 +1331,9 @@ var MAX_HITS = 2000;
 
 // Duración del acelerómetro por opción
 var ACCEL_DURATION_MS = {
-  direct: 10000,
-  variable: 10000,
-  belts: 10000,
+  direct: 30000,
+  variable: 30000,
+  belts: 30000,
   impact: 60000,
   unknown: 20000,
 };
@@ -2397,7 +2398,12 @@ function initGuided() {
   // 2: el número escrito (rpm o golpes por minuto)
   if (guidedEls.rpmInput) {
     guidedEls.rpmInput.addEventListener("input", function () {
-      var value = parseFloat(guidedEls.rpmInput.value);
+      // Solo cifras y máximo 5 (30,000 rpm); también al pegar
+      var digits = guidedEls.rpmInput.value.replace(/\D/g, "").slice(0, 5);
+      if (digits !== guidedEls.rpmInput.value) {
+        guidedEls.rpmInput.value = digits;
+      }
+      var value = parseFloat(digits);
       value = isFinite(value) ? value : null;
       if (guidedAnswers.machine === "impact") {
         guidedAnswers.hits = value;
@@ -3024,7 +3030,7 @@ function startCommon(label) {
 
   running = true;
 
-  // 10 s; 60 s en «De golpe»; 20 s en «Otra o no sé»
+  // 30 s; 60 s en «De golpe»; 20 s en «Otra o no sé»
   SIMPLE_MEASUREMENT_DURATION_MS = measurementDurationMs();
 
   setRingCaption(

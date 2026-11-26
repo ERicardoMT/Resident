@@ -23,7 +23,7 @@ from apps.vibration.test_dsp import generate_samples, synthetic_audio
 FS = 60.0
 
 
-def accel(freq_hz, amp, seconds=10.0, noise=0.01, seed=1):
+def accel(freq_hz, amp, seconds=30.0, noise=0.01, seed=1):
     rng = np.random.default_rng(seed)
     t = np.arange(0, seconds, 1.0 / FS)
     x = amp * np.sin(2 * np.pi * freq_hz * t) + noise * rng.normal(size=t.size)
@@ -104,7 +104,7 @@ def test_summary_texts():
 def test_plan_lines_per_option():
     direct = plan_lines(normalize_answers({"machine": "direct", "rpm": 3450}))
     assert direct == [
-        "Acelerómetro · 10 s · detecta la frecuencia",
+        "Acelerómetro · 30 s · detecta la frecuencia",
         "Micrófono · 10 s en silencio · comprueba las rpm",
     ]
     slow = plan_lines(normalize_answers({"machine": "belts", "speed": "slow"}))
