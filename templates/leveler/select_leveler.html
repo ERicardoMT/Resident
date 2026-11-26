@@ -2608,13 +2608,10 @@ Elegir mi nivelador | SMAV INAHER
           Ficha técnica no disponible
         </span>`;
       }
-      const safeUrl = url
-        .replace(/&/g, "&amp;")
-        .replace(/"/g, "&quot;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
+      // Se escapa una sola vez: escaparlo dos veces convertía «&» en
+      // «&amp;amp;» y rompía los links con parámetros
       return `<a class="result-card-action"
-        href="${escapeHtml(safeUrl)}"
+        href="${escapeHtml(url)}"
         target="_blank" rel="noopener noreferrer">
         Ver ficha técnica (PDF)
       </a>`;
