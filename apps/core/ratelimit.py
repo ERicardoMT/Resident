@@ -12,14 +12,7 @@ from django.core.cache import cache
 
 
 def client_ip(request) -> str:
-    """IP real del cliente.
-
-    X-Forwarded-For lo puede escribir cualquiera, así que solo se usa cuando
-    hay proxys de confianza delante de Django (SMAV_NUM_PROXIES: 1 con el
-    túnel de VS Code, 0 en cPanel). Se toma la IP que agregó el proxy más
-    externo, contando desde la derecha; las de la izquierda las inventa el
-    cliente y se ignoran.
-    """
+ 
     remote = request.META.get("REMOTE_ADDR", "") or "desconocida"
     proxies = getattr(settings, "SMAV_NUM_PROXIES", 0)
     if proxies <= 0:

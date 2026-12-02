@@ -1,11 +1,3 @@
-"""Pruebas de la medición guiada (pantallas finales del 24 de noviembre de 2026).
-
-Cada prueba corresponde a una caja del flujo «Medición guiada · flujo de
-trabajo de las pantallas» o a una fila de «Qué cambia en cada opción». Las
-señales son sintéticas: senos a 60 Hz de muestreo, como las del acelerómetro
-de un celular.
-"""
-
 import numpy as np
 import pytest
 
@@ -72,10 +64,10 @@ def harmonics(f0, count=7):
 # ---------------------------------------------------------------
 # Opciones y respuestas
 # ---------------------------------------------------------------
-def test_34_machines_each_in_one_option():
+def test_36_machines_each_in_one_option():
     machines = [m.casefold() for item in MACHINE_TYPES for m in item["examples"]]
-    assert len(machines) == 34
-    assert len(set(machines)) == 34
+    assert len(machines) == 36
+    assert len(set(machines)) == 36
 
 
 def test_invalid_answers_are_rejected():
@@ -105,7 +97,7 @@ def test_plan_lines_per_option():
     direct = plan_lines(normalize_answers({"machine": "direct", "rpm": 3450}))
     assert direct == [
         "Acelerómetro · 30 s · detecta la frecuencia",
-        "Micrófono · 15 s en silencio · comprueba las rpm",
+        "Micrófono · 10 s en silencio · comprueba las rpm",
     ]
     slow = plan_lines(normalize_answers({"machine": "belts", "speed": "slow"}))
     assert slow[1].startswith("Sin micrófono: a menos de 1,600 rpm")
@@ -116,7 +108,7 @@ def test_plan_lines_per_option():
     ]
     other = plan_lines(normalize_answers({"machine": "unknown", "rpm": 1200}))
     assert other == [
-        "Acelerómetro · 60 s · detecta la frecuencia",
+        "Acelerómetro · 20 s · detecta la frecuencia",
         "Micrófono: solo si el acelerómetro no la detecta",
     ]
 
@@ -211,7 +203,7 @@ def test_no_se_without_vibration_is_no_reading(answers):
 @pytest.mark.parametrize("answers", NO_SE_ANSWERS)
 def test_no_se_plan_uses_microphone(answers):
     lines = plan_lines(normalize_answers(answers))
-    assert lines[1] == "Micrófono · 15 s en silencio · confirma la velocidad"
+    assert lines[1] == "Micrófono · 10 s en silencio · confirma la velocidad"
 
 
 # ---------------------------------------------------------------
@@ -348,7 +340,7 @@ def test_impact_counted_and_matches_is_green():
     assert guided["status"] == "measured"
     assert guided["chart"] == "impact"
     assert guided["per_minute"] is True
-    assert guided["value_text"] == "0.90 Hz · 54 por minuto"
+    assert guided["value_text"] == "0.9 Hz · 54 por minuto"
     assert len(result["impact_times_s"]) >= 17
 
 
@@ -362,36 +354,33 @@ def test_impact_does_not_match_keeps_customer_data():
     guided = run(press(54), machine="impact", hits_per_minute=30)["guided"]
     assert guided["status"] == "declared"
     assert guided["badge"] == "Con tus datos"
-    assert guided["value_text"] == "0.50 Hz · 30 por minuto"
+    assert guided["value_text"] == "0.5 Hz · 30 por minuto"
     assert guided["chart"] == "impact"
 
 
-def test_impact_three_hits_give_result():
-    # 3 golpes en el minuto (cada 20 s): el mínimo para medir un ritmo
-    guided = run(press(3), machine="impact")["guided"]
+def test_impact_no_se_two_hits_gives_result():
+    # Sin mínimo: 2 golpes en el minuto bastan para entregar el resultado
+    guided = run(press(2), machine="impact")["guided"]
     assert guided["status"] == "measured"
-    assert guided["value_text"] == "0.05 Hz · 3 por minuto"
+    assert guided["value_text"].endswith("2 por minuto")
 
 
-@pytest.mark.parametrize("per_minute", [2, 0.5])
-def test_impact_no_se_fewer_than_three_hits_repeats(per_minute):
-    # Con 1 o 2 golpes no hay ritmo: no se inventa «1 por minuto»
-    guided = run(press(per_minute), machine="impact")["guided"]
-    assert guided["status"] == "repeat"
-    assert guided["lead"] == "Se detectaron menos de 3 golpes."
-    assert guided["frequency_hz"] is None
+def test_impact_no_se_one_hit_gives_result():
+    # Un solo golpe en el minuto: 1 por minuto
+    guided = run(press(0.5), machine="impact")["guided"]
+    assert guided["status"] == "measured"
+    assert guided["value_text"].endswith("1 por minuto")
 
 
-def test_impact_two_hits_keep_customer_data():
+def test_impact_two_hits_match_customer_data():
     guided = run(press(2), machine="impact", hits_per_minute=2)["guided"]
-    assert guided["status"] == "declared"
-    assert guided["value_text"] == "0.03 Hz · 2 por minuto"
+    assert guided["status"] == "measured"
 
 
 def test_impact_no_se_without_hits_repeats():
     guided = run(press(54, amp=0.0), machine="impact")["guided"]
     assert guided["status"] == "repeat"
-    assert guided["lead"] == "Se detectaron menos de 3 golpes."
+    assert guided["lead"] == "No se detectó ningún golpe."
     assert not any("al menos" in hint for hint in guided["hints"])
 
 

@@ -1,9 +1,3 @@
-"""Endpoints de la API REST (Django REST Framework).
-
-La medicion real de la vibracion se realiza en el navegador del dispositivo
-movil (Android/iOS) con la API DeviceMotion. Estas muestras se envian aqui
-para el analisis de senal en el servidor.
-"""
 from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response

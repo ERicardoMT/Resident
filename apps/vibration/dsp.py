@@ -1,16 +1,3 @@
-"""Procesamiento digital de señales (DSP) para acelerómetro en SMAV.
-
-Implementa la especificación técnica de la Sección 7 del Libro Maestro:
-- 7.1 Remuestreo temporal uniforme basado en la mediana de delta t.
-- 7.2 Filtrado pasa-banda Butterworth orden 4 (2 Hz a 0.45*fs).
-- 7.2 Espectro Welch con ventana Hann, traslape 50% y zero-padding a 8*fs.
-- 7.2 Detección de picos dominantes con find_peaks (prominencia >= 4x mediana).
-- 7.3 Resolución de alias con RPM de placa de motor.
-- 7.4 Semáforo por aceleración RMS y detección de impactos (factor de cresta > 4).
-- 7.5 Frecuencia por micrófono como resultado aparte (apps.vibration.acoustic).
-- 7.6 Respuesta estandarizada del endpoint /api/analyze/.
-"""
-
 from __future__ import annotations
 
 import math

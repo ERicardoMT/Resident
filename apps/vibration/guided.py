@@ -1,67 +1,29 @@
-"""Medición guiada: primero se pregunta, después se mide.
-
-Flujo de las pantallas (versión final del 24 de noviembre de 2026), el mismo
-camino para las 5 opciones:
-
-1. Elige su máquina · 2. Contesta la pregunta (rpm, velocidad o golpes).
-   Si tocó «No sé» también se mide (en «De golpe» el celular cuenta los
-   golpes).
-3. Listo para medir · 4. Acelerómetro (30 s; 60 s en «De golpe» y en «Otra»).
-   - ¿Se movió el celular? → «Repite la medición».
-   - ¿Detectó la frecuencia? → «Medida con el celular» (verde) → PDF y folio.
-   - Si no: ¿dio sus rpm? → 5. Micrófono 15 s en silencio.
-       ¿Comprobó las rpm? → verde; si no → «Con tus rpm» (azul).
-     Si no dio rpm («Lenta» sin pico claro) → «Sin lectura».
-   - «No sé»: micrófono 15 s y el acelerómetro confirma lo que oyó (aunque la
-     máquina gire más rápido de lo que alcanza). ¿Coinciden? → verde; si no,
-     o sin micrófono → «Sin lectura».
-   - El límite del acelerómetro sale de las lecturas por segundo de cada
-     celular (unas 1,600 rpm a 60 lecturas).
-
-`evaluate()` recibe el análisis del acelerómetro (y del micrófono, si se usó)
-junto con las respuestas, y devuelve qué sigue: la ventana del micrófono o el
-resultado. Pantalla y PDF usan esta misma función, así que siempre dicen lo
-mismo. Solo el resultado verde tiene PDF.
-"""
-
 from __future__ import annotations
 
 from typing import Any
 
-# Lo que alcanza a leer el acelerómetro del celular: 0.45 de sus lecturas
-# por segundo. Casi todos los navegadores dan 60 (unas 1,600 rpm); si el
-# celular da más, el límite sube (100 lecturas: unas 2,700 rpm).
+
 ACCEL_RPM_LIMIT = 1600
 ACCEL_LIMIT_FRACTION = 0.45
 
-# Menos de esto, el acelerómetro no alcanza a leer la frecuencia
 LOW_VIBRATION_MS2 = 0.30
 
-# El micrófono confirma si oye las rpm indicadas dentro de ±4 %
 MIC_MATCH_TOLERANCE = 0.04
 
-# «De golpe»: tolerancia contra los golpes por minuto que dio el cliente
+
 HITS_MATCH_TOLERANCE = 0.10
-# Con menos golpes contados no hay ritmo que medir (con 1 golpe no hay
-# intervalo y con 2 solo uno): no sale verde ni PDF
-MIN_HITS_COUNTED = 3
 MIN_HITS_PER_MINUTE = 1
 MAX_HITS_PER_MINUTE = 2000
 
-# Duración del acelerómetro por opción (s)
 ACCEL_DURATION_S = {
     "direct": 30,
     "variable": 30,
     "belts": 30,
     "impact": 60,
-    "unknown": 60,
+    "unknown": 20,
 }
 
-# Lo que el micrófono puede oír en lugar de la frecuencia de giro (visto en
-# planta): el doble, la mitad, la tercera o cuarta parte y dos tercios.
-# Cada entrada: (factor que se aplica a lo oído, cómo se escribe).
-# Límite conocido: con 1,750 rpm indicadas, un motor real de 3,450 rpm
-# (57.5 Hz) pasa como «58.4 ÷ 2» y se confirma en falso.
+
 MIC_MULTIPLES: tuple[tuple[float, str], ...] = (
     (1.0, ""),
     (0.5, "÷ 2"),
@@ -143,9 +105,11 @@ MACHINE_TYPES: list[dict[str, Any]] = [
         "title": "Otra o no sé",
         "subtitle": "No gira o tiene varias partes.",
         "examples": [
+            "Láser CNC",
             "chillers",
             "inyectoras de plástico",
             "dobladoras",
+            "plasma CNC",
             "punteadoras",
             "extrusoras",
             "transformadores",
@@ -276,8 +240,7 @@ def declared_rpm(answers: dict[str, Any] | None) -> float | None:
 
 
 def rpm_unknown(answers: dict[str, Any]) -> bool:
-    """Tocó «No sé» en las rpm o la velocidad: el micrófono propone la
-    velocidad y el acelerómetro la confirma."""
+    """Tocó «No sé» en las rpm o la velocidad: mide solo el acelerómetro."""
 
     machine = answers["machine"]
     if machine in RPM_MACHINES:
@@ -386,10 +349,10 @@ def plan_lines(answers: dict[str, Any]) -> list[str]:
             "la frecuencia",
         ]
     if rpm_unknown(answers):
-        return [first, "Micrófono · 15 s en silencio · confirma la velocidad"]
+        return [first, "Micrófono · 10 s en silencio · confirma la velocidad"]
     rpm = declared_rpm(answers)
     if rpm and rpm > ACCEL_RPM_LIMIT:
-        return [first, "Micrófono · 15 s en silencio · comprueba las rpm"]
+        return [first, "Micrófono · 10 s en silencio · comprueba las rpm"]
     return [first, "Micrófono: solo si el acelerómetro no la detecta"]
 
 
@@ -408,8 +371,7 @@ STATUS_LABELS = {
 
 def _value_text(hz: float, *, per_minute: bool) -> str:
     if per_minute:
-        # Dos decimales: 10 golpes por minuto son 0.17 Hz, no «0.2 Hz»
-        return f"{hz:.2f} Hz · {_rpm(hz * 60)} por minuto"
+        return f"{_hz(hz)} Hz · {_rpm(hz * 60)} por minuto"
     return f"{_hz(hz)} Hz · {_rpm(hz * 60)} rpm"
 
 
@@ -693,19 +655,20 @@ def hits_per_minute(impact_times_s: list[float]) -> float | None:
 
 
 def _impact_rate(analysis: dict[str, Any]) -> float | None:
-    """Golpes por minuto con la mediana del tiempo entre golpes.
-
-    None si se contaron menos de MIN_HITS_COUNTED golpes.
-    """
 
     times = analysis.get("impact_times_s") or []
-    if len(times) < MIN_HITS_COUNTED:
+    hits = len(times) if times else int(analysis.get("impact_count") or 0)
+    if hits <= 0:
         return None
-    return hits_per_minute(times)
+    rate = hits_per_minute(times)
+    if rate:
+        return rate
+    duration = float(analysis.get("duration_s") or ACCEL_DURATION_S["impact"])
+    return hits * 60.0 / duration if duration > 0 else None
 
 
 def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
-    """«De golpe»: 60 s, cuenta los jalones (mínimo 3), sin micrófono."""
+    """«De golpe»: 60 s, cuenta los jalones (sin mínimo), sin micrófono."""
 
     declared = answers["hits_per_minute"]
     rate = _impact_rate(analysis)
@@ -719,9 +682,9 @@ def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[
     if declared:
         return _declared(declared / 60.0, per_minute=True, chart="impact")
 
-    # Menos de 3 golpes y sin dato del cliente: no hay ritmo que medir
+    # Solo si no se detectó ningún golpe: no hay nada que medir
     return _repeat(
-        "Se detectaron menos de 3 golpes.",
+        "No se detectó ningún golpe.",
         [
             "Mide mientras la máquina está golpeando.",
             "Acuesta el celular en una parte firme que reciba el golpe.",
@@ -794,12 +757,6 @@ def evaluate(
     *,
     final: bool = False,
 ) -> dict[str, Any]:
-    """
-    Decide qué sigue con las respuestas del cliente.
-
-    final=True (PDF): nunca devuelve una ventana; si faltaba el micrófono,
-    el resultado queda con las rpm del cliente.
-    """
 
     guided = _evaluate(analysis, answers)
     if final and guided["step"] != "result":

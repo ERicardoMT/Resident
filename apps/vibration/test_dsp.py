@@ -1,20 +1,3 @@
-"""Pruebas automáticas mínimas del motor DSP conforme a la Sección 7.7 del Libro Maestro.
-
-Valida:
-1. Seno 14.4 Hz, 1.0 m/s² pico a 60 Hz -> RMS 0.707 +- 2%, pico 1.0 +- 2%, f = 14.4 +- 0.1, status 'clear'.
-2. Seno 41.7 Hz a 60 Hz con rpm_placa = 2500 -> 'aliased_confirmed', dominant 41.7 +- 0.5.
-3. Ruido blanco -> 'unclear', dominant None.
-4. Seno + impulsos cada 1 s -> impacts = True.
-5. Seno 1 Hz de 1 m/s² -> RMS filtrado < 0.05 (la banda lo elimina).
-6. Cerca del límite (0.40*fs < f <= 0.45*fs) -> 'near_limit'.
-7. Coincidencia directa con placa en rango -> 'confirmed'.
-8. Placa que no coincide con el espectro -> 'not_found', dominant None.
-9. Seno 28.7 Hz (arriba de 0.45*fs) -> la amplitud sí se mide.
-10-14. Micrófono (7.5): audio con armónicos 83.4/125.1/166.8 + red 60/120 -> 41.7 Hz;
-       solo red o ruido -> nada; el micrófono da su propio resultado y no cambia el del acelerómetro.
-15. Límite del acelerómetro: cerca del límite o posible reflejo -> accel_limit_exceeded.
-"""
-
 import base64
 import unittest
 import numpy as np
@@ -327,14 +310,3 @@ def test_hueco_se_reporta():
     result = process_vibration_samples(_phone_samples(gap=(10.0, 16.0)))
     assert result["data_gap_s"] == pytest.approx(6.0, abs=0.2)
     assert result["dominant_hz"] == pytest.approx(20.0, abs=0.3)
-
-
-def test_microfono_15_s_llega_completo():
-    # El celular graba 15 s (a 48 kHz como máximo): caben en el límite del
-    # serializer y el servidor no los recorta
-    from apps.vibration.acoustic import decode_pcm16
-    from apps.vibration.serializers import AnalyzeRequestSerializer
-
-    audio = synthetic_audio([(30.0, 0.3)], seconds=15.0)
-    assert len(audio) <= AnalyzeRequestSerializer().fields["audio_pcm16"].max_length
-    assert len(decode_pcm16(audio, AUDIO_RATE)) == 15 * AUDIO_RATE

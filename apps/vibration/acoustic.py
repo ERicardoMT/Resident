@@ -1,11 +1,3 @@
-"""Frecuencia de giro por micrófono (Sección 7.5 del Libro Maestro).
-
-Base: Paramo-Balsa et al., Sensors 2021 (PMC8271583). El celular apoyado en el
-chasis capta el sonido estructural de la máquina; la frecuencia de giro se
-identifica por sus armónicos. El micrófono solo aporta frecuencia: la amplitud
-(RMS, pico) siempre sale del acelerómetro.
-"""
-
 from __future__ import annotations
 
 import base64
