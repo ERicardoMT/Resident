@@ -72,10 +72,10 @@ def harmonics(f0, count=7):
 # ---------------------------------------------------------------
 # Opciones y respuestas
 # ---------------------------------------------------------------
-def test_36_machines_each_in_one_option():
+def test_34_machines_each_in_one_option():
     machines = [m.casefold() for item in MACHINE_TYPES for m in item["examples"]]
-    assert len(machines) == 36
-    assert len(set(machines)) == 36
+    assert len(machines) == 34
+    assert len(set(machines)) == 34
 
 
 def test_invalid_answers_are_rejected():
@@ -105,7 +105,7 @@ def test_plan_lines_per_option():
     direct = plan_lines(normalize_answers({"machine": "direct", "rpm": 3450}))
     assert direct == [
         "Acelerómetro · 30 s · detecta la frecuencia",
-        "Micrófono · 10 s en silencio · comprueba las rpm",
+        "Micrófono · 15 s en silencio · comprueba las rpm",
     ]
     slow = plan_lines(normalize_answers({"machine": "belts", "speed": "slow"}))
     assert slow[1].startswith("Sin micrófono: a menos de 1,600 rpm")
@@ -116,30 +116,119 @@ def test_plan_lines_per_option():
     ]
     other = plan_lines(normalize_answers({"machine": "unknown", "rpm": 1200}))
     assert other == [
-        "Acelerómetro · 20 s · detecta la frecuencia",
+        "Acelerómetro · 60 s · detecta la frecuencia",
         "Micrófono: solo si el acelerómetro no la detecta",
     ]
 
 
 # ---------------------------------------------------------------
-# ¿Tocó «No sé»? → Falta un dato (no se mide)
+# ¿Tocó «No sé»? → también se mide: el micrófono propone la velocidad y
+# el acelerómetro la confirma (aunque la vea reflejada)
 # ---------------------------------------------------------------
-@pytest.mark.parametrize(
-    "answers",
-    [
-        {"machine": "direct"},
-        {"machine": "variable"},
-        {"machine": "belts", "speed": "unknown"},
-        {"machine": "unknown"},
-    ],
-)
-def test_no_se_is_missing_data(answers):
+NO_SE_ANSWERS = [
+    {"machine": "direct"},
+    {"machine": "variable"},
+    {"machine": "belts", "speed": "unknown"},
+    {"machine": "unknown"},
+]
+
+
+def motor(freq_hz, fs=FS, seconds=30.0, seed=1):
+    """Motor real: 1x fuerte y 2x más débil, leído a fs lecturas por segundo
+    (sin filtro: arriba del límite se ve reflejado, como en el celular)."""
+
+    rng = np.random.default_rng(seed)
+    t = np.arange(0, seconds, 1.0 / fs)
+    x = (
+        1.0 * np.sin(2 * np.pi * freq_hz * t)
+        + 0.4 * np.sin(2 * np.pi * 2 * freq_hz * t + 0.7)
+        + 0.01 * rng.normal(size=t.size)
+    )
+    return generate_samples(t, x)
+
+
+@pytest.mark.parametrize("answers", NO_SE_ANSWERS)
+def test_no_se_asks_microphone(answers):
     guided = run(accel(20.0, 1.0), **answers)["guided"]
-    assert guided["status"] == "missing"
-    assert guided["title"] == "Falta un dato"
-    assert guided["kicker"] == "ANTES DE MEDIR"
-    assert guided["actions"] == [{"action": "answer", "label": "Regresar a la pregunta"}]
-    assert guided["whatsapp"] is True
+    assert guided["step"] == "mic"
+    assert guided["mic_reason"] == "unknown"
+
+
+@pytest.mark.parametrize("answers", NO_SE_ANSWERS)
+def test_no_se_mic_confirms_slow_machine(answers):
+    guided = run_with_audio(accel(20.0, 1.0), harmonics(20.0), **answers)["guided"]
+    assert guided["status"] == "measured"
+    assert guided["sensor"] == "microphone"
+    assert guided["value_text"] == "20.0 Hz · 1,200 rpm"
+    assert [a["action"] for a in guided["actions"]] == ["pdf", "remeasure"]
+    assert guided["summary"].endswith("· No sé")
+
+
+@pytest.mark.parametrize("rpm", [3450, 2900, 1750])
+def test_no_se_fast_motor_confirmed_by_both_sensors(rpm):
+    # 3,450 rpm = 57.5 Hz: el acelerómetro a 60 lecturas lo ve en 2.5 Hz
+    hz = rpm / 60.0
+    guided = run_with_audio(motor(hz), harmonics(hz), machine="direct")["guided"]
+    assert guided["status"] == "measured"
+    assert guided["sensor"] == "microphone"
+    assert abs(guided["frequency_rpm"] - rpm) <= 0.01 * rpm
+
+
+def test_no_se_mic_hears_other_machine_is_no_reading():
+    # El micrófono oye otra máquina (47 Hz) que el acelerómetro no siente
+    guided = run_with_audio(motor(20.0), harmonics(47.0), machine="direct")["guided"]
+    assert guided["status"] == "no_reading"
+    assert guided["frequency_hz"] is None
+
+
+@pytest.mark.parametrize("mic", ["skipped", "denied", "failed"])
+def test_no_se_without_microphone_is_no_reading(mic):
+    # El acelerómetro solo no distingue una máquina lenta de una rápida que
+    # ve reflejada: sin el micrófono no se da un número
+    guided = run(accel(15.0, 1.0), machine="variable", mic=mic)["guided"]
+    assert guided["status"] == "no_reading"
+    assert guided["frequency_hz"] is None
+
+
+def test_no_se_mic_hears_nothing_is_no_reading():
+    guided = run_with_audio(motor(15.0), [], machine="variable")["guided"]
+    assert guided["status"] == "no_reading"
+
+
+def test_no_se_fast_motor_alone_is_not_reported_slow():
+    # 3,022 rpm a 59.8 lecturas se ve como 566 rpm: sin micrófono no se da
+    guided = run(motor(3022 / 60, fs=59.8), machine="direct", mic="skipped")["guided"]
+    assert guided["status"] == "no_reading"
+
+
+@pytest.mark.parametrize("answers", NO_SE_ANSWERS)
+def test_no_se_without_vibration_is_no_reading(answers):
+    guided = run(accel(20.0, 0.05), **answers)["guided"]
+    assert guided["step"] == "result"
+    assert guided["status"] == "no_reading"
+
+
+@pytest.mark.parametrize("answers", NO_SE_ANSWERS)
+def test_no_se_plan_uses_microphone(answers):
+    lines = plan_lines(normalize_answers(answers))
+    assert lines[1] == "Micrófono · 15 s en silencio · confirma la velocidad"
+
+
+# ---------------------------------------------------------------
+# Límite del acelerómetro según las lecturas por segundo del celular
+# ---------------------------------------------------------------
+def test_phone_at_100_readings_measures_2400_rpm_without_mic():
+    guided = run(motor(40.0, fs=100.0), machine="direct", rpm=2400)["guided"]
+    assert guided["status"] == "measured"
+    assert guided["sensor"] == "accelerometer"
+    assert guided["value_text"] == "40.0 Hz · 2,400 rpm"
+
+
+def test_phone_at_60_readings_needs_mic_for_2400_rpm():
+    guided = run(motor(40.0), machine="direct", rpm=2400)["guided"]
+    assert guided["step"] == "mic"
+    assert guided["mic_reason"] == "fast"
+    assert "unas 1,600 rpm" in guided["window_text"]
 
 
 # ---------------------------------------------------------------
@@ -194,7 +283,7 @@ def test_fast_motor_goes_to_microphone():
         "Tu máquina gira más rápido de lo que alcanza el acelerómetro"
     )
     assert guided["window_text"] == (
-        "Indicaste 3,450 rpm. El acelerómetro del celular detecta hasta unas 1,600 rpm."
+        "Indicaste 3,450 rpm. El acelerómetro de este celular detecta hasta unas 1,600 rpm."
     )
 
 
@@ -259,7 +348,7 @@ def test_impact_counted_and_matches_is_green():
     assert guided["status"] == "measured"
     assert guided["chart"] == "impact"
     assert guided["per_minute"] is True
-    assert guided["value_text"] == "0.9 Hz · 54 por minuto"
+    assert guided["value_text"] == "0.90 Hz · 54 por minuto"
     assert len(result["impact_times_s"]) >= 17
 
 
@@ -273,33 +362,36 @@ def test_impact_does_not_match_keeps_customer_data():
     guided = run(press(54), machine="impact", hits_per_minute=30)["guided"]
     assert guided["status"] == "declared"
     assert guided["badge"] == "Con tus datos"
-    assert guided["value_text"] == "0.5 Hz · 30 por minuto"
+    assert guided["value_text"] == "0.50 Hz · 30 por minuto"
     assert guided["chart"] == "impact"
 
 
-def test_impact_no_se_two_hits_gives_result():
-    # Sin mínimo: 2 golpes en el minuto bastan para entregar el resultado
-    guided = run(press(2), machine="impact")["guided"]
+def test_impact_three_hits_give_result():
+    # 3 golpes en el minuto (cada 20 s): el mínimo para medir un ritmo
+    guided = run(press(3), machine="impact")["guided"]
     assert guided["status"] == "measured"
-    assert guided["value_text"].endswith("2 por minuto")
+    assert guided["value_text"] == "0.05 Hz · 3 por minuto"
 
 
-def test_impact_no_se_one_hit_gives_result():
-    # Un solo golpe en el minuto: 1 por minuto
-    guided = run(press(0.5), machine="impact")["guided"]
-    assert guided["status"] == "measured"
-    assert guided["value_text"].endswith("1 por minuto")
+@pytest.mark.parametrize("per_minute", [2, 0.5])
+def test_impact_no_se_fewer_than_three_hits_repeats(per_minute):
+    # Con 1 o 2 golpes no hay ritmo: no se inventa «1 por minuto»
+    guided = run(press(per_minute), machine="impact")["guided"]
+    assert guided["status"] == "repeat"
+    assert guided["lead"] == "Se detectaron menos de 3 golpes."
+    assert guided["frequency_hz"] is None
 
 
-def test_impact_two_hits_match_customer_data():
+def test_impact_two_hits_keep_customer_data():
     guided = run(press(2), machine="impact", hits_per_minute=2)["guided"]
-    assert guided["status"] == "measured"
+    assert guided["status"] == "declared"
+    assert guided["value_text"] == "0.03 Hz · 2 por minuto"
 
 
 def test_impact_no_se_without_hits_repeats():
     guided = run(press(54, amp=0.0), machine="impact")["guided"]
     assert guided["status"] == "repeat"
-    assert guided["lead"] == "No se detectó ningún golpe."
+    assert guided["lead"] == "Se detectaron menos de 3 golpes."
     assert not any("al menos" in hint for hint in guided["hints"])
 
 
@@ -348,3 +440,14 @@ def test_more_button_tail_words():
     assert impact["visible_head"] + impact["visible_last"] == impact["visible"]
     assert impact["visible_last"] == "punzonadoras"
     assert impact["hidden_last"] == "impacto"
+
+
+def test_pausa_del_navegador_pide_repetir():
+    samples = accel(20.0, 1.5)
+    # 8 s sin eventos (otra app encima o pantalla apagada)
+    samples = [s for s in samples if not (8000 <= s["t"] - samples[0]["t"] <= 16000)]
+    result = run(samples, machine="variable", rpm=1200)
+    assert result["data_gap_s"] > 7
+    guided = result["guided"]
+    assert guided["status"] == "repeat"
+    assert guided["lead"] == "El celular dejó de mandar datos del sensor mientras medía."

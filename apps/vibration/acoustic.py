@@ -37,7 +37,7 @@ STABLE_TOLERANCE = 0.04
 
 # Límites del audio recibido
 MIN_AUDIO_S = 2.0
-MAX_AUDIO_S = 11.0
+MAX_AUDIO_S = 16.0  # el celular graba 15 s
 MIN_AUDIO_RATE = 8000
 MAX_AUDIO_RATE = 96000
 

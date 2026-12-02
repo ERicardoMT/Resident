@@ -60,7 +60,8 @@ class AnalyzeRequestSerializer(serializers.Serializer):
         help_text="Identificador del navegador o dispositivo móvil",
     )
 
-    # Hasta 11 s de audio PCM 16 bits en base64 (10 s a 48 kHz ≈ 1.3 MB)
+    # Hasta 16 s de audio PCM 16 bits en base64 (15 s a 48 kHz ≈ 1.9 MB; el
+    # celular baja a 48 kHz lo que graba más rápido)
     audio_pcm16 = serializers.CharField(
         required=False,
         allow_blank=True,

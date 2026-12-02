@@ -4,14 +4,19 @@ Flujo de las pantallas (versión final del 24 de noviembre de 2026), el mismo
 camino para las 5 opciones:
 
 1. Elige su máquina · 2. Contesta la pregunta (rpm, velocidad o golpes).
-   Si tocó «No sé» → «Falta un dato» y no se mide (en «De golpe» sí se mide:
-   el celular cuenta los golpes).
-3. Listo para medir · 4. Acelerómetro (30 s; 60 s en «De golpe»; 20 s en «Otra»).
+   Si tocó «No sé» también se mide (en «De golpe» el celular cuenta los
+   golpes).
+3. Listo para medir · 4. Acelerómetro (30 s; 60 s en «De golpe» y en «Otra»).
    - ¿Se movió el celular? → «Repite la medición».
    - ¿Detectó la frecuencia? → «Medida con el celular» (verde) → PDF y folio.
-   - Si no: ¿dio sus rpm? → 5. Micrófono 10 s en silencio.
+   - Si no: ¿dio sus rpm? → 5. Micrófono 15 s en silencio.
        ¿Comprobó las rpm? → verde; si no → «Con tus rpm» (azul).
      Si no dio rpm («Lenta» sin pico claro) → «Sin lectura».
+   - «No sé»: micrófono 15 s y el acelerómetro confirma lo que oyó (aunque la
+     máquina gire más rápido de lo que alcanza). ¿Coinciden? → verde; si no,
+     o sin micrófono → «Sin lectura».
+   - El límite del acelerómetro sale de las lecturas por segundo de cada
+     celular (unas 1,600 rpm a 60 lecturas).
 
 `evaluate()` recibe el análisis del acelerómetro (y del micrófono, si se usó)
 junto con las respuestas, y devuelve qué sigue: la ventana del micrófono o el
@@ -23,8 +28,11 @@ from __future__ import annotations
 
 from typing import Any
 
-# Lo que alcanza a leer el acelerómetro del celular (unas 1,600 rpm)
+# Lo que alcanza a leer el acelerómetro del celular: 0.45 de sus lecturas
+# por segundo. Casi todos los navegadores dan 60 (unas 1,600 rpm); si el
+# celular da más, el límite sube (100 lecturas: unas 2,700 rpm).
 ACCEL_RPM_LIMIT = 1600
+ACCEL_LIMIT_FRACTION = 0.45
 
 # Menos de esto, el acelerómetro no alcanza a leer la frecuencia
 LOW_VIBRATION_MS2 = 0.30
@@ -33,8 +41,10 @@ LOW_VIBRATION_MS2 = 0.30
 MIC_MATCH_TOLERANCE = 0.04
 
 # «De golpe»: tolerancia contra los golpes por minuto que dio el cliente
-# (sin mínimo de golpes contados)
 HITS_MATCH_TOLERANCE = 0.10
+# Con menos golpes contados no hay ritmo que medir (con 1 golpe no hay
+# intervalo y con 2 solo uno): no sale verde ni PDF
+MIN_HITS_COUNTED = 3
 MIN_HITS_PER_MINUTE = 1
 MAX_HITS_PER_MINUTE = 2000
 
@@ -44,7 +54,7 @@ ACCEL_DURATION_S = {
     "variable": 30,
     "belts": 30,
     "impact": 60,
-    "unknown": 20,
+    "unknown": 60,
 }
 
 # Lo que el micrófono puede oír en lugar de la frecuencia de giro (visto en
@@ -133,11 +143,9 @@ MACHINE_TYPES: list[dict[str, Any]] = [
         "title": "Otra o no sé",
         "subtitle": "No gira o tiene varias partes.",
         "examples": [
-            "Láser CNC",
             "chillers",
             "inyectoras de plástico",
             "dobladoras",
-            "plasma CNC",
             "punteadoras",
             "extrusoras",
             "transformadores",
@@ -183,7 +191,7 @@ MACHINE_KEYS = {item["key"] for item in MACHINE_TYPES}
 SPEEDS = {"slow", "fast", "unknown"}
 MIC_STATES = {"not_needed", "used", "skipped", "denied", "failed"}
 
-# Opciones que preguntan rpm (con «No sé» no se mide)
+# Opciones que preguntan rpm
 RPM_MACHINES = ("direct", "variable", "unknown")
 
 
@@ -267,8 +275,9 @@ def declared_rpm(answers: dict[str, Any] | None) -> float | None:
     return None
 
 
-def missing_data(answers: dict[str, Any]) -> bool:
-    """Tocó «No sé» donde hace falta el dato: no se mide."""
+def rpm_unknown(answers: dict[str, Any]) -> bool:
+    """Tocó «No sé» en las rpm o la velocidad: el micrófono propone la
+    velocidad y el acelerómetro la confirma."""
 
     machine = answers["machine"]
     if machine in RPM_MACHINES:
@@ -276,6 +285,15 @@ def missing_data(answers: dict[str, Any]) -> bool:
     if machine == "belts":
         return answers["speed"] not in ("slow", "fast")
     return False
+
+
+def accel_rpm_limit(analysis: dict[str, Any]) -> float:
+    """Hasta cuántas rpm lee directo el acelerómetro de este celular."""
+
+    fs = float(analysis.get("sample_rate_hz") or 0.0)
+    if fs <= 0:
+        return float(ACCEL_RPM_LIMIT)
+    return ACCEL_LIMIT_FRACTION * fs * 60.0
 
 
 def _rpm(value: float) -> str:
@@ -367,9 +385,11 @@ def plan_lines(answers: dict[str, Any]) -> list[str]:
             "Sin micrófono: a menos de 1,600 rpm el acelerómetro detecta "
             "la frecuencia",
         ]
+    if rpm_unknown(answers):
+        return [first, "Micrófono · 15 s en silencio · confirma la velocidad"]
     rpm = declared_rpm(answers)
     if rpm and rpm > ACCEL_RPM_LIMIT:
-        return [first, "Micrófono · 10 s en silencio · comprueba las rpm"]
+        return [first, "Micrófono · 15 s en silencio · comprueba las rpm"]
     return [first, "Micrófono: solo si el acelerómetro no la detecta"]
 
 
@@ -383,13 +403,13 @@ STATUS_LABELS = {
     "declared": "Con tus rpm",
     "no_reading": "Sin lectura",
     "repeat": "Repite la medición",
-    "missing": "Falta un dato",
 }
 
 
 def _value_text(hz: float, *, per_minute: bool) -> str:
     if per_minute:
-        return f"{_hz(hz)} Hz · {_rpm(hz * 60)} por minuto"
+        # Dos decimales: 10 golpes por minuto son 0.17 Hz, no «0.2 Hz»
+        return f"{hz:.2f} Hz · {_rpm(hz * 60)} por minuto"
     return f"{_hz(hz)} Hz · {_rpm(hz * 60)} rpm"
 
 
@@ -478,24 +498,18 @@ def moved_result() -> dict[str, Any]:
     )
 
 
-def missing_result() -> dict[str, Any]:
-    """Tocó «No sé»: no se mide (Falta un dato)."""
+# Más de esta fracción de la medición sin datos del sensor (el navegador se
+# pausó: otra app encima, pantalla apagada, celular muy ocupado) = repetir
+MAX_DATA_GAP_FRACTION = 0.15
 
-    return _result(
-        "missing",
-        kicker="ANTES DE MEDIR",
-        title="Falta un dato",
-        lead=(
-            "Sin ese dato, el celular no puede confirmar la frecuencia de "
-            "tu máquina."
-        ),
-        hints=[
-            "Búscalo en la placa del motor o en el tablero de la máquina.",
-            "Si no lo encuentras, un ingeniero te ayuda por WhatsApp.",
+
+def gaps_result() -> dict[str, Any]:
+    return _repeat(
+        "El celular dejó de mandar datos del sensor mientras medía.",
+        [
+            "No cambies de app ni apagues la pantalla durante la medición.",
+            "Cierra las apps que no uses y vuelve a medir.",
         ],
-        actions=[{"action": "answer", "label": "Regresar a la pregunta"}],
-        whatsapp=True,
-        footer="",
     )
 
 
@@ -510,16 +524,25 @@ def _no_reading() -> dict[str, Any]:
     )
 
 
-def _mic_step(analysis: dict[str, Any], rpm: float) -> dict[str, Any]:
-    """Ventana del micrófono: el acelerómetro no detectó la frecuencia."""
+def _mic_step(analysis: dict[str, Any], rpm: float | None) -> dict[str, Any]:
+    """Ventana del micrófono: el acelerómetro no detectó la frecuencia (o
+    no se sabe la velocidad y hay que confirmarla)."""
 
     rms = float(analysis.get("rms_ms2") or 0.0)
-    if rpm > ACCEL_RPM_LIMIT:
+    limit = accel_rpm_limit(analysis)
+    if rpm is None:
+        reason = "unknown"
+        title = "Falta confirmar la velocidad"
+        text = (
+            "Sin tus rpm, el micrófono escucha la máquina y el acelerómetro "
+            "confirma a qué velocidad gira."
+        )
+    elif rpm > limit:
         reason = "fast"
         title = "Tu máquina gira más rápido de lo que alcanza el acelerómetro"
         text = (
-            f"Indicaste {_rpm(rpm)} rpm. El acelerómetro del celular detecta "
-            f"hasta unas {ACCEL_RPM_LIMIT:,} rpm."
+            f"Indicaste {_rpm(rpm)} rpm. El acelerómetro de este celular "
+            f"detecta hasta unas {_rpm(round(limit, -2))} rpm."
         )
     elif rms < LOW_VIBRATION_MS2:
         reason = "low"
@@ -559,6 +582,102 @@ def _mic_match(acoustic_hz: float | None, expected_hz: float) -> tuple[float, st
     return None
 
 
+# «No sé»: el micrófono propone la velocidad y el acelerómetro la confirma.
+# Arriba de su límite el acelerómetro ve la vibración en otra frecuencia
+# (reflejada), pero en dónde la ve se calcula exacto con sus lecturas por
+# segundo. Solo cuenta si los dos sensores coinciden:
+# - abajo de 0.5*fs (lo ve directo) basta con que coincida el giro (1x);
+# - más arriba, o si el giro es f0/2, tienen que coincidir el giro y su
+#   doble o triple en picos distintos, para que una coincidencia casual no
+#   dé un número;
+# - y la vibración más fuerte del acelerómetro tiene que ser el giro, su
+#   doble o su triple: si siente otra cosa, el micrófono oyó otra máquina.
+CROSS_SUBHARMONICS = (1, 2)         # el giro puede ser f0 o f0/2
+CROSS_HARMONICS = (2, 3)            # 2x y 3x del giro
+CROSS_TOLERANCE_HZ = 0.2
+CROSS_TOLERANCE_REL = 0.005         # la máquina varía un poco entre fases
+CROSS_DIRECT_FRACTION = 0.50
+CROSS_MIN_SEEN_HZ = 2.0             # abajo de 2 Hz el acelerómetro no ve
+
+
+def _seen_by_accelerometer(freq_hz: float, fs: float) -> float:
+    """En qué frecuencia ve el acelerómetro una vibración de freq_hz."""
+
+    return abs(freq_hz - round(freq_hz / fs) * fs)
+
+
+def cross_check(analysis: dict[str, Any]) -> tuple[str, float | None]:
+    """Velocidad de giro confirmada por los dos sensores.
+
+    Devuelve ("match", hz), ("ambiguous", None) si dos velocidades explican
+    igual de bien lo medido, o ("none", None).
+    """
+
+    fs = float(analysis.get("sample_rate_hz") or 0.0)
+    f0 = analysis.get("acoustic_hz")
+    peaks = [float(p) for p in analysis.get("accel_peaks_hz") or []]
+    if fs <= 0 or not f0 or not peaks or analysis.get("acoustic_stable") is False:
+        return "none", None
+
+    def peak_for(freq_hz: float) -> int | None:
+        """El pico del acelerómetro donde debe verse freq_hz (o None)."""
+        seen = _seen_by_accelerometer(freq_hz, fs)
+        if seen < CROSS_MIN_SEEN_HZ:
+            return None
+        tolerance = CROSS_TOLERANCE_HZ + CROSS_TOLERANCE_REL * freq_hz
+        best = min(range(len(peaks)), key=lambda i: abs(peaks[i] - seen))
+        return best if abs(peaks[best] - seen) <= tolerance else None
+
+    scores: dict[float, int] = {}
+    for n in CROSS_SUBHARMONICS:
+        candidate = float(f0) / n
+        first = peak_for(candidate)
+        if first is None:
+            continue
+        used = {first}
+        for k in CROSS_HARMONICS:
+            other = peak_for(k * candidate)
+            if other is not None and other not in used:
+                used.add(other)
+        # Una sola coincidencia basta solo para lo que oyó el micrófono (f0)
+        # y si el acelerómetro lo ve directo (sin reflejo)
+        direct = n == 1 and candidate <= CROSS_DIRECT_FRACTION * fs
+        needed = 1 if direct else 2
+        # peaks[0] es la vibración más fuerte del acelerómetro
+        if len(used) >= needed and 0 in used:
+            scores[candidate] = len(used)
+
+    if not scores:
+        return "none", None
+    best = max(scores.values())
+    winners = [c for c, score in scores.items() if score == best]
+    if len(winners) > 1:
+        return "ambiguous", None
+    return "match", winners[0]
+
+
+def _evaluate_rpm_unknown(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
+    """«No sé»: el acelerómetro y el micrófono confirman la velocidad."""
+
+    rms = float(analysis.get("rms_ms2") or 0.0)
+    if rms < LOW_VIBRATION_MS2 or not analysis.get("accel_peaks_hz"):
+        # Sin vibración que medir no hay nada que confirmar
+        return _no_reading()
+
+    mic = answers["mic"]
+    if mic == "not_needed":
+        return _mic_step(analysis, None)
+
+    # Solo hay número si los dos sensores coinciden. Sin micrófono, o si no
+    # oyó la máquina, no: el acelerómetro solo no distingue una máquina lenta
+    # de una rápida que ve reflejada (3,022 rpm se ve igual que 566 rpm).
+    if mic == "used":
+        outcome, hz = cross_check(analysis)
+        if outcome == "match":
+            return _measured(hz, "microphone", "microphone")
+    return _no_reading()
+
+
 def hits_per_minute(impact_times_s: list[float]) -> float | None:
     """Golpes por minuto con la mediana del tiempo entre golpes."""
 
@@ -574,25 +693,19 @@ def hits_per_minute(impact_times_s: list[float]) -> float | None:
 
 
 def _impact_rate(analysis: dict[str, Any]) -> float | None:
-    """Golpes por minuto sin mínimo de golpes.
+    """Golpes por minuto con la mediana del tiempo entre golpes.
 
-    Con 2 o más se usa la mediana del tiempo entre golpes; con uno solo, los
-    golpes contados en la duración de la medición.
+    None si se contaron menos de MIN_HITS_COUNTED golpes.
     """
 
     times = analysis.get("impact_times_s") or []
-    hits = len(times) if times else int(analysis.get("impact_count") or 0)
-    if hits <= 0:
+    if len(times) < MIN_HITS_COUNTED:
         return None
-    rate = hits_per_minute(times)
-    if rate:
-        return rate
-    duration = float(analysis.get("duration_s") or ACCEL_DURATION_S["impact"])
-    return hits * 60.0 / duration if duration > 0 else None
+    return hits_per_minute(times)
 
 
 def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
-    """«De golpe»: 60 s, cuenta los jalones (sin mínimo), sin micrófono."""
+    """«De golpe»: 60 s, cuenta los jalones (mínimo 3), sin micrófono."""
 
     declared = answers["hits_per_minute"]
     rate = _impact_rate(analysis)
@@ -606,9 +719,9 @@ def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[
     if declared:
         return _declared(declared / 60.0, per_minute=True, chart="impact")
 
-    # Solo si no se detectó ningún golpe: no hay nada que medir
+    # Menos de 3 golpes y sin dato del cliente: no hay ritmo que medir
     return _repeat(
-        "No se detectó ningún golpe.",
+        "Se detectaron menos de 3 golpes.",
         [
             "Mide mientras la máquina está golpeando.",
             "Acuesta el celular en una parte firme que reciba el golpe.",
@@ -619,8 +732,12 @@ def _evaluate_impact(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[
 def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, Any]:
     machine = answers["machine"]
 
-    if missing_data(answers):
-        return missing_result()
+    # ¿Faltaron datos? Una pausa larga del navegador arruina la medición (y
+    # al rellenarla parece que el celular se movió): se revisa primero
+    duration = float(analysis.get("duration_s") or 0.0)
+    gap = float(analysis.get("data_gap_s") or 0.0)
+    if duration > 0 and gap > MAX_DATA_GAP_FRACTION * duration:
+        return gaps_result()
 
     # ¿Se movió el celular?
     if analysis.get("moved"):
@@ -631,6 +748,9 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
 
     rms = float(analysis.get("rms_ms2") or 0.0)
     low_vibration = rms < LOW_VIBRATION_MS2
+
+    if rpm_unknown(answers):
+        return _evaluate_rpm_unknown(analysis, answers)
 
     # «Con bandas · Lenta»: sin rpm, el acelerómetro detecta la frecuencia
     if machine == "belts" and answers["speed"] == "slow":
@@ -644,7 +764,7 @@ def _evaluate(analysis: dict[str, Any], answers: dict[str, Any]) -> dict[str, An
 
     # ¿Detectó la frecuencia? Solo hasta 1,600 rpm y en las rpm indicadas
     if (
-        rpm <= ACCEL_RPM_LIMIT
+        rpm <= accel_rpm_limit(analysis)
         and analysis.get("frequency_status") == "confirmed"
         and analysis.get("dominant_hz")
         and not low_vibration

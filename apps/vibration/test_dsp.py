@@ -278,3 +278,63 @@ class DspMinimumAutomatedTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+# ---------------------------------------------------------------------------
+# Tiempos del navegador: cada teléfono entrega el sensor distinto
+# ---------------------------------------------------------------------------
+
+def _phone_samples(rate=60.0, seconds=30.0, f=20.0, jitter_ms=0.0, burst=1, drop=0.0, gap=None, seed=1):
+    """El sensor mide a ritmo fijo; el navegador marca cuando entrega."""
+    rng = np.random.default_rng(seed)
+    n = int(rate * seconds)
+    true_t = np.arange(n) / rate
+    value = 0.6 * np.sin(2 * np.pi * f * true_t)
+    recv = true_t.copy()
+    if burst > 1:  # varios eventos juntos con el tiempo del último
+        recv = np.repeat(true_t[burst - 1::burst], burst)[:n] + np.tile(np.arange(burst) * 1e-4, n)[:n]
+    recv = recv + rng.normal(0, jitter_ms / 1000.0, n)
+    keep = rng.random(n) >= drop
+    if gap:
+        keep &= ~((true_t > gap[0]) & (true_t < gap[1]))
+    return [
+        {"t": float(recv[i] * 1000 + 5000), "x": float(value[i]), "y": 0.0, "z": 0.0}
+        for i in range(n) if keep[i]
+    ]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        dict(jitter_ms=3.0),             # Chrome Android
+        dict(burst=2),                   # eventos en ráfagas de 2
+        dict(burst=3),                   # ráfagas de 3
+        dict(drop=0.10),                 # 10 % de eventos perdidos
+        dict(rate=100.0, f=35.0, jitter_ms=2.0),  # iPhone a 100 Hz
+    ],
+)
+def test_tiempos_irregulares_no_cambian_amplitud_ni_muestreo(case):
+    rate = case.get("rate", 60.0)
+    f = case.get("f", 20.0)
+    result = process_vibration_samples(_phone_samples(**case))
+    assert result["dominant_hz"] == pytest.approx(f, abs=0.3)
+    assert result["sample_rate_hz"] == pytest.approx(rate, rel=0.02)
+    # 0.6 / sqrt(2) = 0.42 (antes salía 0.16 a 0.31 con ráfagas o jitter)
+    assert result["rms_ms2"] == pytest.approx(0.42, abs=0.03)
+
+
+def test_hueco_se_reporta():
+    result = process_vibration_samples(_phone_samples(gap=(10.0, 16.0)))
+    assert result["data_gap_s"] == pytest.approx(6.0, abs=0.2)
+    assert result["dominant_hz"] == pytest.approx(20.0, abs=0.3)
+
+
+def test_microfono_15_s_llega_completo():
+    # El celular graba 15 s (a 48 kHz como máximo): caben en el límite del
+    # serializer y el servidor no los recorta
+    from apps.vibration.acoustic import decode_pcm16
+    from apps.vibration.serializers import AnalyzeRequestSerializer
+
+    audio = synthetic_audio([(30.0, 0.3)], seconds=15.0)
+    assert len(audio) <= AnalyzeRequestSerializer().fields["audio_pcm16"].max_length
+    assert len(decode_pcm16(audio, AUDIO_RATE)) == 15 * AUDIO_RATE

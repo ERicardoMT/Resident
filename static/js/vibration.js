@@ -25,10 +25,10 @@ var COLORS = {
   // POST al finalizar la captura completa de 10 s.
   var WINDOW_MS = 3000; // ventana del osciloscopio en vivo (sin servidor)
   var MAX_SCOPE_POINTS = 300;
-  // 30 s; 60 s en «De golpe»; 20 s en «Otra o no sé» (se fija al iniciar)
+  // 30 s; 60 s en «De golpe» y en «Otra o no sé» (se fija al iniciar)
   var SIMPLE_MEASUREMENT_DURATION_MS = 10000;
-  // El micrófono siempre graba 10 s
-  var MIC_DURATION_MS = 10000;
+  // El micrófono siempre graba 15 s
+  var MIC_DURATION_MS = 15000;
   // Mínimo de muestras requeridas antes de enviar al servidor (Sección 7.1)
   var MIN_SAMPLES_TO_SEND = 400;
   // Frecuencia en vivo calculada en el celular (sin servidor), cada 500 ms
@@ -83,9 +83,12 @@ var COLORS = {
   }
 
   // ---- Micrófono : solo aporta frecuencia ----
-  // Graba los 10 s de la medición con el celular apoyado en el chasis y se envía
+  // Graba los 15 s de la medición con el celular apoyado en el chasis y se envía
   // en el mismo POST final. Sin permiso de micrófono la medición sigue igual.
-  var ACOUSTIC_DURATION_S = 10;
+  var ACOUSTIC_DURATION_S = 15;
+  // Lo que se graba más rápido se baja a la mitad antes de enviarlo (96 kHz
+  // → 48 kHz): así 15 s caben en el límite del servidor (3 MB)
+  var ACOUSTIC_MAX_SEND_RATE = 48000;
   var ACOUSTIC_MIN_S = 2;
   var acoustic = null;
   var lastAcousticPayload = null;
@@ -442,12 +445,22 @@ var COLORS = {
       return null;
     }
 
-    var pcm = new Int16Array(acoustic.length);
+    // Cuántas muestras se promedian en una (1 a 48 kHz o menos; 2 a 96 kHz)
+    var step = Math.max(1, Math.ceil(acoustic.rate / ACOUSTIC_MAX_SEND_RATE));
+    var pcm = new Int16Array(Math.floor(acoustic.length / step));
     var offset = 0;
+    var sum = 0;
+    var count = 0;
     acoustic.chunks.forEach(function (chunk) {
-      for (var i = 0; i < chunk.length; i++) {
-        var s = Math.max(-1, Math.min(1, chunk[i]));
-        pcm[offset++] = s < 0 ? s * 32768 : s * 32767;
+      for (var i = 0; i < chunk.length && offset < pcm.length; i++) {
+        sum += chunk[i];
+        count++;
+        if (count === step) {
+          var s = Math.max(-1, Math.min(1, sum / step));
+          pcm[offset++] = s < 0 ? s * 32768 : s * 32767;
+          sum = 0;
+          count = 0;
+        }
       }
     });
 
@@ -459,7 +472,7 @@ var COLORS = {
 
     return {
       audio_pcm16: btoa(binary),
-      audio_sample_rate: Math.round(acoustic.rate),
+      audio_sample_rate: Math.round(acoustic.rate / step),
     };
   }
 
@@ -520,11 +533,16 @@ var COLORS = {
     // «De golpe»: golpes contados en vivo, no la frecuencia de giro
     if (guidedAnswers.machine === "impact") {
       var live = computeLiveHits(measurementSamples);
-      els.hz.textContent = live.hz === null ? "0.0" : live.hz.toFixed(1);
+      els.hz.textContent = live.hz === null
+        ? "0.0"
+        : (live.hz < 1 ? live.hz.toFixed(2) : live.hz.toFixed(1));
       setRingCaption(
         "Frecuencia de golpes",
         live.count
-          ? live.count + (live.count === 1 ? " golpe" : " golpes")
+          ? (live.hz
+            ? Math.round(live.hz * 60) + " por minuto · "
+            : "")
+            + live.count + (live.count === 1 ? " golpe" : " golpes")
           : ""
       );
       return;
@@ -627,26 +645,6 @@ function cancelFullMeasurementCapture() {
 
   var els = {
     hz: document.getElementById("hz-value"),
-    rpm: document.getElementById("stat-rpm"),
-    fs: document.getElementById("stat-fs"),
-    rms: document.getElementById("stat-rms"),
-    peak: document.getElementById("stat-peak"),
-
-    rmsLabel: document.getElementById(
-  "stat-rms-label"
-),
-
-peakLabel: document.getElementById(
-  "stat-peak-label"
-),
-
-unitDescription: document.getElementById(
-  "measurement-unit-description"
-),
-
-unitButtons: document.querySelectorAll(
-  "[data-vibration-unit]"
-),
     dot: document.getElementById("status-dot"),
     statusText: document.getElementById("status-text"),
     start: document.getElementById("btn-start"),
@@ -957,121 +955,6 @@ if (progress >= 1) {
   // VISTA SENCILLA DE MEDICIÓN
   // =====================================================
 
-  function formatMeasurement(
-  value,
-  decimals,
-  unit
-) {
-  if (
-    typeof value !== "number"
-    || !Number.isFinite(value)
-  ) {
-    return "— " + unit;
-  }
-
-  return (
-    value.toFixed(decimals)
-    + " "
-    + unit
-  );
-}
-
-
-function renderMeasurementUnit() {
-  els.unitButtons.forEach(
-    function (button) {
-      var buttonUnit =
-        button.getAttribute(
-          "data-vibration-unit"
-        );
-
-      var isActive =
-        buttonUnit === measurementUnit;
-
-      button.classList.toggle(
-        "is-active",
-        isActive
-      );
-
-      button.setAttribute(
-        "aria-pressed",
-        isActive ? "true" : "false"
-      );
-    }
-  );
-
-
-  if (measurementUnit === "velocity") {
-    els.rmsLabel.textContent =
-      "RMS velocidad";
-
-    els.peakLabel.textContent =
-      "Pico velocidad";
-
-    els.unitDescription.textContent =
-      "Velocidad vibratoria integrada desde la aceleración";
-
-    els.rms.textContent =
-      formatMeasurement(
-        latestAnalysis
-          ? latestAnalysis.velocity_rms_mms
-          : 0,
-        3,
-        "mm/s"
-      );
-
-    els.peak.textContent =
-      formatMeasurement(
-        latestAnalysis
-          ? latestAnalysis.velocity_peak_mms
-          : 0,
-        3,
-        "mm/s"
-      );
-
-    return;
-  }
-
-
-  els.rmsLabel.textContent =
-    "RMS aceleración";
-
-  els.peakLabel.textContent =
-    "Pico aceleración";
-
-  els.unitDescription.textContent =
-    "Aceleración vibratoria";
-
-  els.rms.textContent =
-    formatMeasurement(
-      latestAnalysis
-        ? latestAnalysis.rms_ms2
-        : 0,
-      3,
-      "m/s²"
-    );
-
-  els.peak.textContent =
-    formatMeasurement(
-      latestAnalysis
-        ? latestAnalysis.peak_ms2
-        : 0,
-      3,
-      "m/s²"
-    );
-}
-
-
-function setMeasurementUnit(unit) {
-  measurementUnit = (
-    unit === "velocity"
-      ? "velocity"
-      : "acceleration"
-  );
-
-  renderMeasurementUnit();
-}
-
   // ---- Captura de muestras reales ----
   function onMotion(event) {
     var a = event.acceleration;
@@ -1335,7 +1218,7 @@ var ACCEL_DURATION_MS = {
   variable: 30000,
   belts: 30000,
   impact: 60000,
-  unknown: 20000,
+  unknown: 60000,
 };
 
 var MACHINE_TITLES = {
@@ -1365,6 +1248,7 @@ var guidedAnswers = {
   rpm: null,           // rpm de placa, de trabajo, de la máquina
   hits: null,          // «De golpe»: golpes por minuto
   hitsUnknown: false,  // «De golpe» · «No sé»: el celular los cuenta
+  rpmUnknown: false,   // «No sé» en las rpm: mide solo el acelerómetro
   speed: null,         // bandas: slow | fast | unknown
 };
 
@@ -1423,7 +1307,7 @@ function scrollToElement(element) {
 
 
 // Muestra solo lo que corresponde a la fase:
-// machine (1) · second (2) · ready (3) · result (resultado o «Falta un dato»)
+// machine (1) · second (2) · ready (3) · result (4)
 function setGuidedPhase(phase) {
 
   if (guidedEls.root) {
@@ -1464,7 +1348,7 @@ function isHitsValid(value) {
 }
 
 
-// Opciones que preguntan rpm (con «No sé» no se mide)
+// Opciones que preguntan rpm
 function asksRpm(machine) {
   return (
     machine === "direct"
@@ -1573,8 +1457,11 @@ function renderPlan() {
     second =
       "Sin micrófono: a menos de 1,600 rpm el acelerómetro detecta "
       + "la frecuencia";
-  } else if (rpm && rpm > ACCEL_RPM_LIMIT) {
-    second = "Micrófono · 10 s en silencio · comprueba las rpm";
+  } else if (!rpm) {
+    // «No sé» (igual que guided.plan_lines)
+    second = "Micrófono · 15 s en silencio · confirma la velocidad";
+  } else if (rpm > ACCEL_RPM_LIMIT) {
+    second = "Micrófono · 15 s en silencio · comprueba las rpm";
   } else {
     second = "Micrófono: solo si el acelerómetro no la detecta";
   }
@@ -1594,7 +1481,7 @@ function secondStepComplete() {
   var a = guidedAnswers;
 
   if (asksRpm(a.machine)) {
-    return isRpmValid(a.rpm);
+    return a.rpmUnknown || isRpmValid(a.rpm);
   }
 
   if (a.machine === "belts") {
@@ -1651,7 +1538,7 @@ var SECOND_STEP = {
     unit: "rpm",
     help:
       "Si tiene varias partes, pon las del motor principal. Si no gira "
-      + "o no las sabes, toca «No sé».",
+      + "o no las sabes, toca «No sé» y el celular la busca.",
     placeholder: "1750",
   },
 };
@@ -1719,12 +1606,16 @@ function renderSecondStep() {
     guidedEls.rpmUnknown.hidden = isPlate || machine === "belts";
     guidedEls.rpmUnknown.setAttribute(
       "aria-pressed",
-      String(isImpact && a.hitsUnknown)
+      String(isImpact ? a.hitsUnknown : a.rpmUnknown)
     );
   }
 
   if (guidedEls.rpmUnknownWide) {
     guidedEls.rpmUnknownWide.hidden = !isPlate;
+    guidedEls.rpmUnknownWide.setAttribute(
+      "aria-pressed",
+      String(a.rpmUnknown)
+    );
   }
 
   if (guidedEls.rpmPresets) {
@@ -1770,7 +1661,7 @@ function renderSecondStep() {
     guidedEls.rpmError.hidden =
       !showInput
       || raw === ""
-      || (isImpact && a.hitsUnknown)
+      || (isImpact ? a.hitsUnknown : a.rpmUnknown)
       || valid;
   }
 
@@ -1856,6 +1747,7 @@ function resetGuidedAnswers() {
   guidedAnswers.rpm = null;
   guidedAnswers.hits = null;
   guidedAnswers.hitsUnknown = false;
+  guidedAnswers.rpmUnknown = false;
   guidedAnswers.speed = null;
   guidedConfirmedMachine = null;
 
@@ -1893,10 +1785,6 @@ function backToQuestion() {
 
   resetMeasurementState();
 
-  if (guidedAnswers.machine === "belts" && guidedAnswers.speed === "unknown") {
-    guidedAnswers.speed = null;
-  }
-
   setGuidedPhase("second");
   renderSecondStep();
   scrollToElement(guidedEls.root);
@@ -1930,6 +1818,7 @@ function continueFromMachine() {
     guidedAnswers.rpm = null;
     guidedAnswers.hits = null;
     guidedAnswers.hitsUnknown = false;
+    guidedAnswers.rpmUnknown = false;
     guidedAnswers.speed = null;
     if (guidedEls.rpmInput) {
       guidedEls.rpmInput.value = "";
@@ -1947,12 +1836,6 @@ function continueFromMachine() {
 function continueFromSecond() {
 
   if (!secondStepComplete()) {
-    return;
-  }
-
-  // «Con bandas · No sé»: falta un dato, no se mide
-  if (guidedAnswers.machine === "belts" && guidedAnswers.speed === "unknown") {
-    showMissingData();
     return;
   }
 
@@ -2045,7 +1928,20 @@ function openMicWindow(guided) {
   setResultText("measurement-limit-title", guided.window_title);
   setResultText("measurement-limit-text", guided.window_text);
 
-  setStatus("Falta comprobar las rpm.", false);
+  // «No sé»: no hay rpm que comprobar; el micrófono mide la velocidad
+  var unknown = guided.mic_reason === "unknown";
+
+  setResultText(
+    "measurement-mic-heading",
+    unknown
+      ? "Vamos a medir la velocidad con el micrófono"
+      : "Vamos a comprobar las rpm con el micrófono"
+  );
+
+  setStatus(
+    unknown ? "Falta confirmar la velocidad." : "Falta comprobar las rpm.",
+    false
+  );
 
   setMicModalVisible(true);
 }
@@ -2176,7 +2072,7 @@ function renderImpactChart(data, visible) {
 }
 
 
-// Llena la tarjeta con lo que dice el servidor (o «Falta un dato»)
+// Llena la tarjeta con lo que dice el servidor
 function renderResultCard(guided, data) {
 
   var status = guided.status || "";
@@ -2260,32 +2156,37 @@ function showGuidedResult(data) {
 
   renderSummary(guided.summary);
 
+  showResultFrequency(guided, data);
+
   renderResultCard(guided, data);
 }
 
 
-// Tocó «No sé»: no se mide (igual que guided.missing_result)
-function showMissingData() {
+// El círculo muestra la misma frecuencia que el resultado. En «De golpe»
+// el análisis general no tiene frecuencia de giro (salía «—»): se ponen
+// los golpes que contó el servidor.
+function showResultFrequency(guided, data) {
 
-  resetMeasurementState();
+  var hz = Number(guided.frequency_hz);
+  var isImpact = guidedAnswers.machine === "impact";
 
-  renderSummary(guidedSummaryText(true));
+  if (els.hz && hz > 0) {
+    els.hz.textContent = hz < 1 ? hz.toFixed(2) : hz.toFixed(1);
+  } else if (els.hz && isImpact) {
+    els.hz.textContent = "0.0";
+  }
 
-  renderResultCard({
-    status: "missing",
-    kicker: "ANTES DE MEDIR",
-    title: "Falta un dato",
-    lead:
-      "Sin ese dato, el celular no puede confirmar la frecuencia de "
-      + "tu máquina.",
-    hints: [
-      "Búscalo en la placa del motor o en el tablero de la máquina.",
-      "Si no lo encuentras, un ingeniero te ayuda por WhatsApp.",
-    ],
-    actions: [{ action: "answer", label: "Regresar a la pregunta" }],
-    whatsapp: true,
-    footer: "",
-  });
+  if (isImpact) {
+    var count = (data.impact_times_s || []).length
+      || Number(data.impact_count) || 0;
+    setRingCaption(
+      "Frecuencia de golpes",
+      hz > 0
+        ? formatThousands(Math.round(hz * 60)) + " por minuto · "
+          + count + (count === 1 ? " golpe" : " golpes")
+        : count + (count === 1 ? " golpe" : " golpes")
+    );
+  }
 }
 
 
@@ -2317,6 +2218,15 @@ function runGuidedAction(action) {
   }
 
   if (action === "remeasure") {
+    // Después del micrófono se repite solo el micrófono (15 s) con las
+    // mismas muestras y respuestas; para empezar de cero está «Cambiar»
+    if (
+      (micStatus === "used" || micStatus === "failed")
+      && pendingAccelSamples
+    ) {
+      remeasureMicrophone();
+      return;
+    }
     resetMeasurementState();
     renderSummary();
     setGuidedPhase("ready");
@@ -2412,6 +2322,9 @@ function initGuided() {
         }
       } else {
         guidedAnswers.rpm = value;
+        if (guidedEls.rpmInput.value !== "") {
+          guidedAnswers.rpmUnknown = false;
+        }
       }
       renderSecondStep();
     });
@@ -2425,6 +2338,7 @@ function initGuided() {
         button.addEventListener("click", function () {
           var value = Number(button.getAttribute("data-plate-rpm"));
           guidedAnswers.rpm = value;
+          guidedAnswers.rpmUnknown = false;
           if (guidedEls.rpmInput) {
             guidedEls.rpmInput.value = value;
           }
@@ -2434,24 +2348,25 @@ function initGuided() {
   }
 
   // «No sé»: en «De golpe» el celular cuenta los golpes; en las demás
-  // falta el dato y no se mide
+  // el acelerómetro busca la frecuencia por su cuenta
   function onUnknown() {
-    if (guidedAnswers.machine === "impact") {
-      guidedAnswers.hitsUnknown = !guidedAnswers.hitsUnknown;
-      if (guidedAnswers.hitsUnknown) {
-        guidedAnswers.hits = null;
-        if (guidedEls.rpmInput) {
-          guidedEls.rpmInput.value = "";
-        }
+    var impact = guidedAnswers.machine === "impact";
+    var on = impact
+      ? !guidedAnswers.hitsUnknown
+      : !guidedAnswers.rpmUnknown;
+    if (impact) {
+      guidedAnswers.hitsUnknown = on;
+    } else {
+      guidedAnswers.rpmUnknown = on;
+    }
+    if (on) {
+      guidedAnswers.hits = null;
+      guidedAnswers.rpm = null;
+      if (guidedEls.rpmInput) {
+        guidedEls.rpmInput.value = "";
       }
-      renderSecondStep();
-      return;
     }
-    guidedAnswers.rpm = null;
-    if (guidedEls.rpmInput) {
-      guidedEls.rpmInput.value = "";
-    }
-    showMissingData();
+    renderSecondStep();
   }
 
   [guidedEls.rpmUnknown, guidedEls.rpmUnknownWide].forEach(function (button) {
@@ -2581,7 +2496,7 @@ function updateMicLiveReadout() {
 }
 
 
-// «Medir con micrófono · 10 segundos» (el clic permite usar el micrófono en iOS)
+// «Medir con micrófono · 15 segundos» (el clic permite usar el micrófono en iOS)
 function startMicrophoneMeasurement() {
 
   if (isMicPhaseRunning || !pendingAccelSamples) {
@@ -2688,7 +2603,7 @@ function stopMicPhase() {
 }
 
 
-// Terminan los 10 s del micrófono: se analiza junto con las muestras
+// Terminan los 15 s del micrófono: se analiza junto con las muestras
 // del acelerómetro y las respuestas
 function finishMicrophoneMeasurement() {
 
@@ -2732,6 +2647,25 @@ function finishMicrophoneMeasurement() {
       reevaluateMeasurement();
 
     });
+}
+
+
+// «Medir de nuevo» después del micrófono: vuelve a grabar los 15 s. El clic
+// sigue siendo del usuario, así que iOS deja usar el micrófono.
+function remeasureMicrophone() {
+
+  hideMeasurementResult();
+
+  lastAcousticPayload = null;
+  latestAnalysis = null;
+  pendingAccelData = null;
+
+  currentMeasurementFolio = "";
+  updateMeasurementFolioDisplay();
+
+  renderSummary();
+
+  startMicrophoneMeasurement();
 }
 
 
@@ -2867,6 +2801,34 @@ function finalizeFullMeasurement() {
     );
 }
 
+// El servidor acepta hasta 15,000 muestras. Un celular que mide a 250 Hz o
+// más llega a ese número en «De golpe» (60 s): se promedian grupos de
+// muestras seguidas, que además quita ruido de alta frecuencia.
+var MAX_SEND_SAMPLES = 14000;
+
+function limitSampleCount(sampleSet) {
+
+  if (sampleSet.length <= MAX_SEND_SAMPLES) {
+    return sampleSet;
+  }
+
+  var group = Math.ceil(sampleSet.length / MAX_SEND_SAMPLES);
+  var reduced = [];
+
+  for (var i = 0; i + group <= sampleSet.length; i += group) {
+    var t = 0, x = 0, y = 0, z = 0;
+    for (var j = i; j < i + group; j++) {
+      t += sampleSet[j].t;
+      x += sampleSet[j].x;
+      y += sampleSet[j].y;
+      z += sampleSet[j].z;
+    }
+    reduced.push({ t: t / group, x: x / group, y: y / group, z: z / group });
+  }
+
+  return reduced;
+}
+
 function analyzeSampleSet(
   sampleSet
 ) {
@@ -2886,6 +2848,8 @@ function analyzeSampleSet(
 
   }
 
+
+  sampleSet = limitSampleCount(sampleSet);
 
   var payload = {
 
@@ -2991,24 +2955,6 @@ function updateReadout(d) {
   }
 
 
-  // NUEVO INDICADOR PRINCIPAL
- 
-
-
-  els.rpm.textContent =
-    Math.round(
-      d.rpm
-    );
-
-
-  els.fs.textContent =
-    d.sample_rate_hz.toFixed(0)
-    + " Hz";
-
-
-  renderMeasurementUnit();
-
-
   drawSpectrum(
     d.spectrum,
     d.dominant_hz
@@ -3030,7 +2976,7 @@ function startCommon(label) {
 
   running = true;
 
-  // 30 s; 60 s en «De golpe»; 20 s en «Otra o no sé»
+  // 30 s; 60 s en «De golpe» y en «Otra o no sé»
   SIMPLE_MEASUREMENT_DURATION_MS = measurementDurationMs();
 
   setRingCaption(
@@ -3063,9 +3009,6 @@ hideMeasurementResult();
    * estables (ver beginMeasurementCapture).
    */
   startSensorWarmup();
-
-
-  renderMeasurementUnit();
 
 
   els.start.disabled = true;
@@ -3743,6 +3686,26 @@ function stop() {
   smavStopSimpleMeasurementUi();
 }
 
+  function isAppleMobile() {
+    var ua = navigator.userAgent || "";
+    // iPadOS se presenta como Mac, pero tiene pantalla táctil
+    return /iPhone|iPad|iPod/.test(ua)
+      || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+
+  // Mensaje si el navegador no puede dar el acelerómetro (o null)
+  function motionSupportProblem() {
+    if (!window.isSecureContext) {
+      return "El sensor solo funciona con una conexión segura (https). "
+        + "Abre la página con la dirección https.";
+    }
+    if (typeof DeviceMotionEvent === "undefined") {
+      return "Este navegador no tiene acceso al sensor de movimiento. "
+        + "Usa Chrome en Android o Safari en iPhone.";
+    }
+    return null;
+  }
+
   // iOS 13+ requiere solicitar permiso tras un gesto del usuario.
   function requestMotionPermission() {
     if (
@@ -3755,21 +3718,6 @@ function stop() {
     }
     return Promise.resolve(true);
   }
-
-  els.unitButtons.forEach(
-  function (button) {
-    button.addEventListener(
-      "click",
-      function () {
-        setMeasurementUnit(
-          button.getAttribute(
-            "data-vibration-unit"
-          )
-        );
-      }
-    );
-  }
-);
 
 // Evita dos arranques si tocan el botón dos veces mientras se
 // piden los permisos (cada muestra se guardaría doble)
@@ -3793,6 +3741,19 @@ function handleStartMeasurement() {
     els.start.disabled = true;
   }
 
+  // Sin HTTPS o sin sensor el navegador nunca manda datos: se avisa
+  // claro en vez de esperar 4 s y hablar de permisos
+  var motionProblem = motionSupportProblem();
+  if (motionProblem) {
+    isStartingMeasurement = false;
+    if (els.start) {
+      els.start.disabled = false;
+    }
+    setStatus("Sensor no disponible.", false);
+    smavSetSimpleError(motionProblem);
+    return;
+  }
+
   // El acelerómetro es el sensor principal; el micrófono solo se pide
   // después, si la máquina rebasa el límite del acelerómetro
   requestMotionPermission()
@@ -3805,9 +3766,14 @@ function handleStartMeasurement() {
           false
         );
 
+        // En iPhone, una vez negado ya no vuelve a preguntar
         smavSetSimpleError(
-          "Debes permitir el acceso al movimiento "
-          + "del dispositivo para realizar la medición."
+          isAppleMobile()
+            ? "Permite «Movimiento y orientación»: cierra la pestaña, "
+              + "vuelve a abrir la página y toca «Permitir». Si no aparece, "
+              + "actívalo en Ajustes > Apps > Safari > Avanzado."
+            : "Debes permitir el acceso al movimiento "
+              + "del dispositivo para realizar la medición."
         );
 
         return;
@@ -3866,6 +3832,30 @@ els.start.addEventListener(
   handleStartMeasurement
 );
 
+// Si la persona cambia de app o se apaga la pantalla, el navegador deja de
+// mandar datos del sensor (y del micrófono): esa medición ya no sirve
+document.addEventListener("visibilitychange", function () {
+
+  if (!document.hidden) {
+    return;
+  }
+
+  if (isMicPhaseRunning) {
+    cancelMicrophoneMeasurement();
+    setStatus("Medición con micrófono interrumpida", false);
+    return;
+  }
+
+  if (running) {
+    stop();
+    setStatus("Medición interrumpida", false);
+    smavSetSimpleError(
+      "La medición se detuvo porque saliste de la página o se apagó "
+      + "la pantalla. Vuelve a medir sin cambiar de app."
+    );
+  }
+});
+
 // =====================================================
 // BOTONES DE LA MEDICIÓN SENCILLA
 // =====================================================
@@ -3907,7 +3897,7 @@ els.pdf.addEventListener(
   initGuided();
 
   // Estado inicial de los lienzos.
-setMeasurementUnit("acceleration");
+
 drawScope();
 drawSpectrum([], 0);
 

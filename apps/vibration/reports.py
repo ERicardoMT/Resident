@@ -342,13 +342,15 @@ def build_measurement_pdf(
     if chart == "microphone":
         title = f"GRÁFICA DE LA MEDICIÓN · MICRÓFONO · {hz:.1f} HZ Y SUS MÚLTIPLOS"
         caption = (
-            "El punto grande es la frecuencia de tu máquina. Los demás picos "
-            "son sus múltiplos, que el micrófono oye mejor."
+            "El punto grande es la frecuencia de tu máquina. Los puntos chicos "
+            "son sus múltiplos. Los picos sin punto son ruido eléctrico o de "
+            "otras máquinas y no se cuentan."
         )
     elif chart == "impact":
         hits = len(analysis.get("impact_times_s") or [])
         seconds = int(round(float(analysis.get("duration_s") or 20)))
-        title = f"GRÁFICA DE LA MEDICIÓN · ACELERÓMETRO · {hits} GOLPES EN {seconds} SEGUNDOS"
+        hits_text = "1 GOLPE" if hits == 1 else f"{hits} GOLPES"
+        title = f"GRÁFICA DE LA MEDICIÓN · ACELERÓMETRO · {hits_text} EN {seconds} SEGUNDOS"
         caption = f"Cada punto es un golpe contado en los {seconds} segundos."
     else:
         title = "GRÁFICA DE LA MEDICIÓN · ACELERÓMETRO"

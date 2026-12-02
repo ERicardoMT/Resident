@@ -245,7 +245,7 @@
           <span class="guided-option-body">
             <strong class="guided-option-title">No sé</strong>
             <span class="guided-option-subtitle">
-              Un ingeniero te ayuda a definirla.
+              El celular la busca con el acelerómetro.
             </span>
           </span>
         </label>
@@ -381,7 +381,7 @@
           Acelerómetro · 30 s · detecta la frecuencia
         </li>
         <li id="guided-plan-2">
-          Micrófono · 10 s en silencio · comprueba las rpm
+          Micrófono · 15 s en silencio · comprueba las rpm
         </li>
       </ol>
 
@@ -800,11 +800,11 @@
         <svg class="guided-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><line x1="12" y1="17.5" x2="12" y2="21"/></svg>
 
         <div>
-          <strong>
+          <strong id="measurement-mic-heading">
             Vamos a comprobar las rpm con el micrófono
           </strong>
           <p>
-            Guarden silencio 10 segundos: sin música ni voces. Deja el
+            Guarden silencio 15 segundos: sin música ni voces. Deja el
             teléfono acostado sobre el chasis y no tapes el micrófono: está
             en la orilla donde se conecta el cargador.
           </p>
@@ -820,7 +820,7 @@
           class="btn btn-primary"
           id="btn-mic-start"
         >
-          Medir con micrófono · 10 segundos
+          Medir con micrófono · 15 segundos
         </button>
 
         <button
@@ -860,104 +860,6 @@
 
 
 
-
-
-        <!-- Unidad -->
-        <div class="measurement-unit-control">
-
-          <span class="measurement-unit-label">
-            Unidad de vibración
-          </span>
-
-
-          <strong class="measurement-unit-value">
-            m/s²
-          </strong>
-
-
-          <small
-            id="measurement-unit-description"
-            class="measurement-unit-description"
-          >
-            Aceleración vibratoria
-          </small>
-
-        </div>
-
-
-        <!-- Estadísticas -->
-        <div class="stats">
-
-          <div class="stat">
-
-            <div class="label">
-              RPM
-            </div>
-
-            <div
-              class="num"
-              id="stat-rpm"
-            >
-              0
-            </div>
-
-          </div>
-
-
-          <div class="stat">
-
-            <div class="label">
-              Muestreo
-            </div>
-
-            <div
-              class="num"
-              id="stat-fs"
-            >
-              0 Hz
-            </div>
-
-          </div>
-
-
-          <div class="stat">
-
-            <div
-              class="label"
-              id="stat-rms-label"
-            >
-              RMS aceleración
-            </div>
-
-            <div
-              class="num"
-              id="stat-rms"
-            >
-              0.000 m/s²
-            </div>
-
-          </div>
-
-
-          <div class="stat">
-
-            <div
-              class="label"
-              id="stat-peak-label"
-            >
-              Pico aceleración
-            </div>
-
-            <div
-              class="num"
-              id="stat-peak"
-            >
-              0.000 m/s²
-            </div>
-
-          </div>
-
-        </div>
 
 
         <!-- Estado -->
@@ -1404,74 +1306,6 @@
 
 }
 
-  .measurement-unit-control {
-    display: grid;
-    gap: 7px;
-    margin: 16px 0;
-  }
-
-
-  .measurement-unit-label {
-    color: var(--muted);
-    font-size: 12.5px;
-    font-weight: 800;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-  }
-
-
-  .measurement-unit-switch {
-    display: grid;
-    grid-template-columns:
-      minmax(0, 1fr);
-    gap: 5px;
-    padding: 4px;
-    background: #eef4f8;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-  }
-
-
-  .measurement-unit-button {
-    min-height: 39px;
-    padding: 8px 12px;
-    color: var(--muted);
-    font: inherit;
-    font-size: 15.5px;
-    font-weight: 800;
-    cursor: pointer;
-    background: transparent;
-    border: 0;
-    border-radius: 9px;
-    transition:
-      color 0.18s ease,
-      background-color 0.18s ease,
-      box-shadow 0.18s ease;
-  }
-
-
-  .measurement-unit-button.is-active {
-    color: var(--primary);
-    background: #ffffff;
-    box-shadow:
-      0 2px 8px rgba(15, 43, 64, 0.12);
-  }
-
-
-  .measurement-unit-button:focus-visible {
-    outline: 3px solid
-      rgba(24, 166, 217, 0.28);
-    outline-offset: 2px;
-  }
-
-
-  .measurement-unit-description {
-    min-height: 15px;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-  }
-
   [hidden] {
   display: none !important;
 }
@@ -1842,30 +1676,6 @@
 
 }
 
-
-/* Unidad: dato informativo, no botón */
-.measurement-unit-control {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: baseline;
-  column-gap: 10px;
-  row-gap: 2px;
-}
-
-.measurement-unit-control .measurement-unit-label {
-  grid-column: 1 / -1;
-}
-
-.measurement-unit-value {
-  color: #17457d;
-  font-size: 22px;
-  font-weight: 900;
-  line-height: 1.2;
-}
-
-.measurement-unit-control .measurement-unit-description {
-  margin: 0;
-}
 
 /* =======================================================
    MEDICIÓN GUIADA
